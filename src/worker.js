@@ -14,6 +14,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/robots.txt') {
+      if (String(env.NOINDEX).toLowerCase() === 'true') {
+        const blocked = new Response('User-agent: *\nDisallow: /\n', {
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+        return withHeaders(blocked, env, await scriptHashes(env, request));
+      }
       const robots = await env.ASSETS.fetch(request);
       return withHeaders(robots, env, await scriptHashes(env, request));
     }

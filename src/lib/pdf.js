@@ -294,7 +294,7 @@ function drawWeeklyCalendar(ctx, model) {
       borderWidth: 0.8,
       color: ctx.colors.white,
     });
-    ctx.page.drawText(day.longLabel, {
+    ctx.page.drawText(`${day.weekday} ${day.day}`, {
       x: ctx.margin + 8,
       y: y + rowH - 20,
       size: 11,
@@ -372,6 +372,23 @@ function drawClassSchedule(ctx, model) {
   const areaH = top - ctx.margin - headerH;
   const rowH = areaH / Math.max(model.slots.length, 1);
 
+  ctx.page.drawRectangle({
+    x: ctx.margin,
+    y: top - headerH,
+    width: timeW,
+    height: headerH,
+    color: ctx.colors.header,
+    borderColor: ctx.colors.line,
+    borderWidth: 0.5,
+  });
+  ctx.page.drawText('Time', {
+    x: ctx.margin + 6,
+    y: top - 13,
+    size: 9,
+    font: ctx.fontBold,
+    color: ctx.colors.ink,
+  });
+
   model.days.forEach((day, index) => {
     const x = ctx.margin + timeW + index * colW;
     ctx.page.drawRectangle({
@@ -394,12 +411,12 @@ function drawClassSchedule(ctx, model) {
 
   model.slots.forEach((slot, index) => {
     const y = top - headerH - (index + 1) * rowH;
-    ctx.page.drawText(formatShort(slot), {
-      x: ctx.margin,
-      y: y + rowH - 10,
+    ctx.page.drawText(formatTimeLabel(slot), {
+      x: ctx.margin + 4,
+      y: y + Math.max(2, rowH / 2 - 3),
       size: 7,
       font: ctx.font,
-      color: ctx.colors.muted,
+      color: ctx.colors.ink,
     });
     model.days.forEach((_, dayIndex) => {
       ctx.page.drawRectangle({
@@ -450,12 +467,12 @@ function drawClassSchedule(ctx, model) {
 }
 
 /** @param {number} minutes */
-function formatShort(minutes) {
+function formatTimeLabel(minutes) {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  const suffix = h >= 12 ? 'p' : 'a';
+  const suffix = h >= 12 ? 'PM' : 'AM';
   const hour = h % 12 === 0 ? 12 : h % 12;
-  return `${hour}:${String(m).padStart(2, '0')}${suffix}`;
+  return `${hour}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
 /** @param {any} ctx @param {any} model */
@@ -532,6 +549,13 @@ function drawHabit(ctx, model) {
   const areaW = ctx.width - ctx.margin * 2 - nameW;
   const colW = areaW / Math.max(model.days.length, 1);
   const rowH = 22;
+  ctx.page.drawText('Habit', {
+    x: ctx.margin,
+    y: top,
+    size: 8,
+    font: ctx.fontBold,
+    color: ctx.colors.ink,
+  });
   model.days.forEach((day, index) => {
     const x = ctx.margin + nameW + index * colW;
     ctx.page.drawText(String(day), {
@@ -656,6 +680,23 @@ function drawWork(ctx, model) {
   const rows = Math.max(model.employees.length, 1);
   const rowH = Math.min(36, (top - ctx.margin - headerH) / rows);
 
+  ctx.page.drawRectangle({
+    x: ctx.margin,
+    y: top - headerH,
+    width: nameW,
+    height: headerH,
+    color: ctx.colors.header,
+    borderColor: ctx.colors.line,
+    borderWidth: 0.5,
+  });
+  ctx.page.drawText('Employee', {
+    x: ctx.margin + 4,
+    y: top - 14,
+    size: 8,
+    font: ctx.fontBold,
+    color: ctx.colors.ink,
+  });
+
   model.days.forEach((day, index) => {
     const x = ctx.margin + nameW + index * colW;
     ctx.page.drawRectangle({
@@ -769,7 +810,12 @@ function wrap(font, text, size, maxWidth) {
 
 /** @param {string} text */
 function safe(text) {
-  return String(text || '').replace(/[^\x20-\x7E]/g, '?');
+  return String(text || '')
+    .replace(/[\u2012\u2013\u2014\u2212]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, '...')
+    .replace(/[^\x20-\x7E]/g, '?');
 }
 
 /**

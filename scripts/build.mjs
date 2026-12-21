@@ -134,7 +134,8 @@ function toolHtml(page) {
             <button class="ghost" id="send-btn" type="button">Send PDF</button>
           </div>
           <div class="workspace">
-            <div>
+            <aside class="settings" aria-label="Settings"></aside>
+            <div class="preview-pane">
               <div class="preview-frame">
                 <div class="preview-scale">
                   <article class="sheet letter portrait" id="print-root"></article>
@@ -142,7 +143,6 @@ function toolHtml(page) {
               </div>
               ${page.tool === 'monthly' ? dayEditor() : ''}
             </div>
-            <aside class="settings" aria-label="Settings"></aside>
           </div>
           <div class="actions no-print">
             <button class="ghost" id="example-btn" type="button">Load example</button>

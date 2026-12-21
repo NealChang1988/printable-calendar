@@ -93,6 +93,12 @@ export function initTool() {
 
   const persist = () => saveState(tool, state);
   const currentModel = () => makeModel(tool, state);
+  const syncSettings = () => {
+    buildSettings(tool, settingsRoot, () => state, (next) => {
+      state = next;
+      refresh();
+    });
+  };
 
   const refresh = () => {
     const model = currentModel();
@@ -103,10 +109,7 @@ export function initTool() {
     persist();
   };
 
-  buildSettings(tool, settingsRoot, () => state, (next) => {
-    state = next;
-    refresh();
-  });
+  syncSettings();
 
   document.getElementById('print-btn')?.addEventListener('click', () => {
     track('print_page');
@@ -136,22 +139,21 @@ export function initTool() {
     clearState(tool);
     state = structuredClone(DEFAULTS[tool]);
     history.replaceState({}, '', location.pathname);
-    buildSettings(tool, settingsRoot, () => state, (next) => {
-      state = next;
-      refresh();
-    });
+    syncSettings();
     refresh();
     track('reset_defaults');
   });
 
   document.getElementById('clear-btn')?.addEventListener('click', () => {
     state = clearPersonal(tool, state);
+    syncSettings();
     refresh();
     track('clear_inputs');
   });
 
   document.getElementById('example-btn')?.addEventListener('click', () => {
     state = { ...state, ...structuredClone(DEFAULTS[tool]) };
+    syncSettings();
     refresh();
     track('load_example');
   });
@@ -213,6 +215,25 @@ function buildSettings(tool, root, getState, setState) {
     buildSettings(tool, root, getState, setState);
   };
 
+  if (tool === 'weekly-calendar' || tool === 'weekly-planner' || tool === 'work-schedule' || tool === 'daily-planner' || tool === 'todo') {
+    addDateField(root, tool === 'daily-planner' || tool === 'todo' ? 'date' : 'startDate', state, update);
+  }
+  if (tool === 'class-schedule') addClassSettings(root, state, update);
+  if (tool === 'checklist') {
+    addText(root, 'Title', 'title', state, update);
+    addArea(root, 'One item per line (up to 100)', 'itemsText', state, update);
+  }
+  if (tool === 'grocery') {
+    addArea(root, 'One item per line (up to 150). Use Category: Item to group.', 'itemsText', state, update);
+  }
+  if (tool === 'habit') addArea(root, 'One habit per line (up to 20)', 'habitsText', state, update);
+  if (tool === 'todo') addText(root, 'Title', 'title', state, update);
+  if (tool === 'daily-planner') {
+    addTime(root, 'Start time', 'startTime', state, update);
+    addTime(root, 'End time', 'endTime', state, update);
+  }
+  if (tool === 'work-schedule') addArea(root, 'One employee per line (up to 40)', 'employeesText', state, update);
+
   addPaperControls(root, state, update);
   if (tool === 'monthly' || tool === 'yearly' || tool === 'quarterly' || tool === 'habit') {
     addYearMonth(root, state, update, tool);
@@ -227,42 +248,26 @@ function buildSettings(tool, root, getState, setState) {
     addStyle(root, state, update);
     addToggle(root, 'Weekend shading', 'weekendShade', state, update);
   }
-  if (tool === 'weekly-calendar' || tool === 'weekly-planner' || tool === 'work-schedule' || tool === 'daily-planner' || tool === 'todo') {
-    addDateField(root, tool === 'daily-planner' || tool === 'todo' ? 'date' : 'startDate', state, update);
-  }
   if (tool === 'weekly-calendar') {
     addToggle(root, 'Time column', 'showTimes', state, update);
-    addNumber(root, 'Weeks (1–4)', 'weeks', state, update, 1, 4);
+    addNumber(root, 'Weeks (1-4)', 'weeks', state, update, 1, 4);
   }
   if (tool === 'weekly-planner') {
     addToggle(root, 'To-Do column', 'showTodo', state, update);
     addToggle(root, 'Goals column', 'showGoals', state, update);
     addToggle(root, 'Notes column', 'showNotes', state, update);
   }
-  if (tool === 'class-schedule') addClassSettings(root, state, update);
-  if (tool === 'checklist') {
-    addText(root, 'Title', 'title', state, update);
-    addArea(root, 'One item per line (up to 100)', 'itemsText', state, update);
-    addChips(root, 'Columns', 'columns', [1, 2], state, update);
-  }
-  if (tool === 'grocery') {
-    addArea(root, 'One item per line (up to 150). Use Category: Item to group.', 'itemsText', state, update);
-    addToggle(root, 'Group by category', 'grouped', state, update);
-  }
-  if (tool === 'habit') addArea(root, 'One habit per line (up to 20)', 'habitsText', state, update);
+  if (tool === 'checklist') addChips(root, 'Columns', 'columns', [1, 2], state, update);
+  if (tool === 'grocery') addToggle(root, 'Group by category', 'grouped', state, update);
   if (tool === 'todo') {
-    addText(root, 'Title', 'title', state, update);
     addNumber(root, 'Lines (up to 40)', 'rows', state, update, 1, 40);
     addToggle(root, 'Priority column', 'priority', state, update);
   }
   if (tool === 'daily-planner') {
-    addTime(root, 'Start time', 'startTime', state, update);
-    addTime(root, 'End time', 'endTime', state, update);
     addChips(root, 'Interval', 'interval', [30, 60], state, update);
     addToggle(root, 'To-Do box', 'showTodo', state, update);
     addToggle(root, 'Notes box', 'showNotes', state, update);
   }
-  if (tool === 'work-schedule') addArea(root, 'One employee per line (up to 40)', 'employeesText', state, update);
 
   const note = document.createElement('p');
   note.className = 'hint';
@@ -398,9 +403,6 @@ function addNumber(root, label, key, state, update, min, max) {
 }
 
 function addClassSettings(root, state, update) {
-  addChips(root, 'Days', 'daysMode', ['weekdays', 'full'], state, update, { weekdays: 'Monday–Friday', full: 'Monday–Sunday' });
-  addTime(root, 'Grid start', 'startTime', state, update);
-  addTime(root, 'Grid end', 'endTime', state, update);
   const field = fieldWrap('Add a class (up to 30)');
   const name = document.createElement('input');
   name.type = 'text';
@@ -448,6 +450,9 @@ function addClassSettings(root, state, update) {
     row.appendChild(remove);
     root.appendChild(row);
   });
+  addChips(root, 'Days', 'daysMode', ['weekdays', 'full'], state, update, { weekdays: 'Monday-Friday', full: 'Monday-Sunday' });
+  addTime(root, 'Grid start', 'startTime', state, update);
+  addTime(root, 'Grid end', 'endTime', state, update);
 }
 
 function fieldWrap(label) {

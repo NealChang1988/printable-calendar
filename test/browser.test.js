@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -8,14 +10,18 @@ import { TOOL_PAGES } from '../src/content/tools.js';
 
 const dist = join(process.cwd(), 'dist');
 
-test('acceptance flows and 375px overflow', { timeout: 120000 }, async () => {
-  const server = await serveDist();
-  const browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH || '/usr/local/bin/google-chrome',
-    headless: true,
-    args: ['--no-sandbox', '--disable-gpu'],
-  });
+test('acceptance flows and 375px overflow', { timeout: 180000 }, async () => {
+  /** @type {{ url: string, close: () => void } | undefined} */
+  let server;
+  /** @type {import('puppeteer-core').Browser | undefined} */
+  let browser;
   try {
+    server = await serveDist();
+    browser = await puppeteer.launch({
+      executablePath: resolveChrome(),
+      headless: true,
+      args: ['--no-sandbox', '--disable-gpu'],
+    });
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(`${server.url}/`, { waitUntil: 'networkidle0' });
@@ -118,11 +124,71 @@ test('acceptance flows and 375px overflow', { timeout: 120000 }, async () => {
     const headers = await page.$$eval('.work-grid th[data-day-label]', (nodes) => nodes.map((node) => node.textContent));
     assert.deepEqual(headers, ['Mon 1/4', 'Tue 1/5', 'Wed 1/6', 'Thu 1/7', 'Fri 1/8', 'Sat 1/9', 'Sun 1/10']);
     assert.equal((await page.$$('.work-grid tr[data-employee]')).length, 3);
+
+    await page.goto(`${server.url}/class-schedule-maker`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    await page.click('#clear-btn');
+    await page.$eval('#class-name', (el) => { el.value = 'Math'; });
+    await page.select('select', 'Mon');
+    await page.$eval('#class-start', (el) => { el.value = '09:00'; });
+    await page.$eval('#class-end', (el) => { el.value = '10:30'; });
+    await page.click('#add-class');
+    const classNames = await page.$$eval('td[data-class-name]', (cells) => [...new Set(cells.map((cell) => cell.dataset.className))]);
+    assert.deepEqual(classNames, ['Math']);
+    assert.equal(await page.$('#overlap-warning'), null);
+    assert.doesNotMatch(await page.$eval('.sheet', (el) => el.textContent || ''), /History/);
+
+    await page.setViewport({ width: 375, height: 812 });
+    for (const tool of TOOL_PAGES) {
+      await page.goto(`${server.url}${tool.path}`, { waitUntil: 'networkidle0' });
+      await page.evaluate(() => localStorage.clear());
+      await page.reload({ waitUntil: 'networkidle0' });
+      const metrics = await page.evaluate(() => {
+        const field = document.querySelector('.settings input, .settings select, .settings textarea');
+        const buttons = [...document.querySelectorAll('button')].filter((button) => button.offsetParent !== null);
+        return {
+          overflow: document.documentElement.scrollWidth,
+          inputTop: field ? field.getBoundingClientRect().top : -1,
+          minButton: Math.min(...buttons.map((button) => button.getBoundingClientRect().height)),
+          printTop: document.getElementById('print-btn')?.getBoundingClientRect().top ?? 9999,
+          pdfTop: document.getElementById('pdf-btn')?.getBoundingClientRect().top ?? 9999,
+        };
+      });
+      assert.ok(metrics.overflow <= 375, `${tool.path} overflow ${metrics.overflow}`);
+      if (metrics.inputTop >= 0) {
+        assert.ok(metrics.inputTop < 650, `${tool.path} first input top ${metrics.inputTop}`);
+      }
+      assert.ok(metrics.minButton >= 44, `${tool.path} button height ${metrics.minButton}`);
+      assert.ok(metrics.printTop < 812 && metrics.pdfTop < 812, `${tool.path} actions not in first screen`);
+    }
   } finally {
-    await browser.close();
-    server.close();
+    if (browser) await browser.close();
+    if (server) server.close();
   }
 });
+
+function resolveChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const candidates = [
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/local/bin/google-chrome',
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  for (const name of ['google-chrome', 'chromium', 'chromium-browser', 'google-chrome-stable']) {
+    try {
+      const found = execSync(`command -v ${name}`, { encoding: 'utf8' }).trim();
+      if (found) return found;
+    } catch {
+      // Keep looking through PATH names.
+    }
+  }
+  throw new Error('Chrome executable not found. Set CHROME_PATH.');
+}
 
 async function clickChip(page, setting, value) {
   await page.click(`[data-setting="${setting}"][data-value="${value}"]`);
