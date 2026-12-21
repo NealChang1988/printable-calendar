@@ -190,17 +190,22 @@ export function classScheduleModel(settings) {
   const days = settings.daysMode === 'full'
     ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
     : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-  const start = parseHHMM(settings.startTime) ?? 8 * 60;
-  const end = parseHHMM(settings.endTime) ?? 18 * 60;
-  /** @type {number[]} */
-  const slots = [];
-  for (let t = start; t < end; t += 30) slots.push(t);
+  let start = parseHHMM(settings.startTime) ?? 8 * 60;
+  let end = parseHHMM(settings.endTime) ?? 18 * 60;
   const classes = (settings.classes || []).slice(0, 30).map((item, index) => ({
     ...item,
     index,
     startMin: parseHHMM(item.start) ?? 0,
     endMin: parseHHMM(item.end) ?? 0,
   }));
+  for (const item of classes) {
+    if (item.startMin < start) start = Math.floor(item.startMin / 30) * 30;
+    if (item.endMin > end) end = Math.ceil(item.endMin / 30) * 30;
+  }
+  if (end <= start) end = start + 30;
+  /** @type {number[]} */
+  const slots = [];
+  for (let t = start; t < end; t += 30) slots.push(t);
   /** @type {string[]} */
   const overlaps = [];
   for (let i = 0; i < classes.length; i += 1) {

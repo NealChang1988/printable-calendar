@@ -93,13 +93,6 @@ export function initTool() {
 
   const persist = () => saveState(tool, state);
   const currentModel = () => makeModel(tool, state);
-  const syncSettings = () => {
-    buildSettings(tool, settingsRoot, () => state, (next) => {
-      state = next;
-      refresh();
-    });
-  };
-
   const refresh = () => {
     const model = currentModel();
     if (!model) return;
@@ -107,6 +100,19 @@ export function initTool() {
     bindSheetEditors(tool, state, refresh, persist);
     fitPreview(frame, sheet);
     persist();
+    updatePrintPageStyle(state);
+  };
+  const applyLive = (next) => {
+    state = next;
+    refresh();
+  };
+  const applyStructural = (next) => {
+    state = next;
+    syncSettings();
+    refresh();
+  };
+  const syncSettings = () => {
+    buildSettings(tool, settingsRoot, () => state, applyLive, applyStructural);
   };
 
   syncSettings();
@@ -195,44 +201,63 @@ function clearPersonal(tool, state) {
 }
 
 /**
+ * @param {{ paper?: string, orientation?: string }} state
+ */
+function updatePrintPageStyle(state) {
+  let style = document.getElementById('print-page-style');
+  if (!(style instanceof HTMLStyleElement)) {
+    style = document.createElement('style');
+    style.id = 'print-page-style';
+    document.head.appendChild(style);
+  }
+  const paper = state.paper === 'a4' ? 'A4' : 'letter';
+  const orientation = state.orientation === 'landscape' ? 'landscape' : 'portrait';
+  style.textContent = `@page { size: ${paper} ${orientation}; margin: 0.35in; }`;
+}
+
+/**
  * @param {string} tool
  * @param {HTMLElement} root
  * @param {() => any} getState
- * @param {(state: any) => void} setState
+ * @param {(state: any) => void} applyLive
+ * @param {(state: any) => void} applyStructural
  */
-function buildSettings(tool, root, getState, setState) {
+function buildSettings(tool, root, getState, applyLive, applyStructural) {
   root.replaceChildren();
   const heading = document.createElement('h2');
   heading.textContent = 'Settings';
   root.appendChild(heading);
 
   const state = getState();
+  const updateLive = (patch, eventName, extra) => {
+    applyLive({ ...getState(), ...patch });
+    if (eventName) track(eventName, extra || {});
+    else track('input_change', extra || {});
+  };
   const update = (patch, eventName, extra) => {
-    const next = { ...getState(), ...patch };
-    setState(next);
+    applyStructural({ ...getState(), ...patch });
     if (eventName) track(eventName, extra || {});
     else track('change_setting', extra || {});
-    buildSettings(tool, root, getState, setState);
   };
 
   if (tool === 'weekly-calendar' || tool === 'weekly-planner' || tool === 'work-schedule' || tool === 'daily-planner' || tool === 'todo') {
-    addDateField(root, tool === 'daily-planner' || tool === 'todo' ? 'date' : 'startDate', state, update);
+    addDateField(root, tool === 'daily-planner' || tool === 'todo' ? 'date' : 'startDate', state, updateLive);
   }
-  if (tool === 'class-schedule') addClassSettings(root, state, update);
+  if (tool === 'class-schedule') addClassSettings(root, state, update, updateLive);
   if (tool === 'checklist') {
-    addText(root, 'Title', 'title', state, update);
-    addArea(root, 'One item per line (up to 100)', 'itemsText', state, update);
+    addText(root, 'Title', 'title', state, updateLive);
+    addArea(root, 'One item per line (up to 100)', 'itemsText', state, updateLive);
   }
   if (tool === 'grocery') {
-    addArea(root, 'One item per line (up to 150). Use Category: Item to group.', 'itemsText', state, update);
+    addArea(root, 'One item per line (up to 150). Use Category: Item to group.', 'itemsText', state, updateLive);
   }
-  if (tool === 'habit') addArea(root, 'One habit per line (up to 20)', 'habitsText', state, update);
-  if (tool === 'todo') addText(root, 'Title', 'title', state, update);
+  if (tool === 'habit') addArea(root, 'One habit per line (up to 20)', 'habitsText', state, updateLive);
+  if (tool === 'todo') addText(root, 'Title', 'title', state, updateLive);
   if (tool === 'daily-planner') {
-    addTime(root, 'Start time', 'startTime', state, update);
-    addTime(root, 'End time', 'endTime', state, update);
+    addTime(root, 'Start time', 'startTime', state, updateLive);
+    addTime(root, 'End time', 'endTime', state, updateLive);
   }
-  if (tool === 'work-schedule') addArea(root, 'One employee per line (up to 40)', 'employeesText', state, update);
+  if (tool === 'work-schedule') addArea(root, 'One employee per line (up to 40)', 'employeesText', state, updateLive);
 
   addPaperControls(root, state, update);
   if (tool === 'monthly' || tool === 'yearly' || tool === 'quarterly' || tool === 'habit') {
@@ -250,7 +275,7 @@ function buildSettings(tool, root, getState, setState) {
   }
   if (tool === 'weekly-calendar') {
     addToggle(root, 'Time column', 'showTimes', state, update);
-    addNumber(root, 'Weeks (1-4)', 'weeks', state, update, 1, 4);
+    addNumber(root, 'Weeks (1-4)', 'weeks', state, updateLive, 1, 4);
   }
   if (tool === 'weekly-planner') {
     addToggle(root, 'To-Do column', 'showTodo', state, update);
@@ -260,7 +285,7 @@ function buildSettings(tool, root, getState, setState) {
   if (tool === 'checklist') addChips(root, 'Columns', 'columns', [1, 2], state, update);
   if (tool === 'grocery') addToggle(root, 'Group by category', 'grouped', state, update);
   if (tool === 'todo') {
-    addNumber(root, 'Lines (up to 40)', 'rows', state, update, 1, 40);
+    addNumber(root, 'Lines (up to 40)', 'rows', state, updateLive, 1, 40);
     addToggle(root, 'Priority column', 'priority', state, update);
   }
   if (tool === 'daily-planner') {
@@ -342,67 +367,64 @@ function addToggle(root, label, key, state, update, eventName) {
   root.appendChild(field);
 }
 
-function addText(root, label, key, state, update) {
+function addText(root, label, key, state, updateLive) {
   const field = fieldWrap(label);
   const input = document.createElement('input');
   input.type = 'text';
   input.value = state[key] || '';
-  input.addEventListener('change', () => update({ [key]: input.value }));
+  const sync = () => updateLive({ [key]: input.value }, 'input_change', { setting_name: key });
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
   field.appendChild(input);
   root.appendChild(field);
 }
 
-function addArea(root, label, key, state, update) {
+function addArea(root, label, key, state, updateLive) {
   const field = fieldWrap(label);
   const input = document.createElement('textarea');
   input.value = state[key] || '';
-  let timer = 0;
-  input.addEventListener('input', () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      update({ [key]: input.value });
-      track('input_change', { setting_name: key });
-    }, 250);
-  });
+  const sync = () => updateLive({ [key]: input.value }, 'input_change', { setting_name: key });
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
   field.appendChild(input);
   root.appendChild(field);
 }
 
-function addDateField(root, key, state, update) {
+function addDateField(root, key, state, updateLive) {
   const field = fieldWrap(key === 'date' ? 'Date' : 'Start date');
   const input = document.createElement('input');
   input.type = 'date';
   input.value = state[key] || '';
   input.min = `${YEAR_MIN}-01-01`;
   input.max = `${YEAR_MAX}-12-31`;
-  input.addEventListener('change', () => update({ [key]: input.value }));
+  input.addEventListener('change', () => updateLive({ [key]: input.value }, 'change_setting', { setting_name: key }));
   field.appendChild(input);
   root.appendChild(field);
 }
 
-function addTime(root, label, key, state, update) {
+function addTime(root, label, key, state, updateLive) {
   const field = fieldWrap(label);
   const input = document.createElement('input');
   input.type = 'time';
   input.value = state[key] || '';
-  input.addEventListener('change', () => update({ [key]: input.value }));
+  input.addEventListener('change', () => updateLive({ [key]: input.value }, 'change_setting', { setting_name: key }));
   field.appendChild(input);
   root.appendChild(field);
 }
 
-function addNumber(root, label, key, state, update, min, max) {
+function addNumber(root, label, key, state, updateLive, min, max) {
   const field = fieldWrap(label);
   const input = document.createElement('input');
   input.type = 'number';
   input.min = String(min);
   input.max = String(max);
   input.value = String(state[key]);
-  input.addEventListener('change', () => update({ [key]: Number(input.value) }));
+  input.addEventListener('change', () => updateLive({ [key]: Number(input.value) }, 'change_setting', { setting_name: key }));
   field.appendChild(input);
   root.appendChild(field);
 }
 
-function addClassSettings(root, state, update) {
+function addClassSettings(root, state, update, updateLive) {
   const field = fieldWrap('Add a class (up to 30)');
   const name = document.createElement('input');
   name.type = 'text';
@@ -451,8 +473,8 @@ function addClassSettings(root, state, update) {
     root.appendChild(row);
   });
   addChips(root, 'Days', 'daysMode', ['weekdays', 'full'], state, update, { weekdays: 'Monday-Friday', full: 'Monday-Sunday' });
-  addTime(root, 'Grid start', 'startTime', state, update);
-  addTime(root, 'Grid end', 'endTime', state, update);
+  addTime(root, 'Grid start', 'startTime', state, updateLive);
+  addTime(root, 'Grid end', 'endTime', state, updateLive);
 }
 
 function fieldWrap(label) {

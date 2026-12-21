@@ -11,6 +11,8 @@ const LINE = { r: 0.75, g: 0.72, b: 0.68 };
 const HOLIDAY = { r: 0.61, g: 0.14, b: 0.21 };
 const WEEKEND = { r: 0.95, g: 0.93, b: 0.89 };
 const HEADER_BG = { r: 0.93, g: 0.91, b: 0.87 };
+const FONT_STACK = 'system-ui, -apple-system, "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Micro Hei", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+const RASTER_SCALE = 4;
 
 /**
  * @param {any} PDFLib
@@ -36,8 +38,8 @@ export async function buildPdf(PDFLib, model, options) {
   for (const pageModel of pages) {
     const [width, height] = pageSize(options.paper, options.orientation);
     const page = doc.addPage([width, height]);
-    const ctx = { page, font, fontBold, colors, width, height, margin: 32 };
-    drawModel(ctx, model.kind === 'weekly-calendar' ? { ...model, ...pageModel, kind: 'weekly-calendar' } : model);
+    const ctx = { doc, page, font, fontBold, colors, width, height, margin: 32 };
+    await drawModel(ctx, model.kind === 'weekly-calendar' ? { ...model, ...pageModel, kind: 'weekly-calendar' } : model);
   }
 
   return doc.save();
@@ -47,43 +49,43 @@ export async function buildPdf(PDFLib, model, options) {
  * @param {any} ctx
  * @param {any} model
  */
-function drawModel(ctx, model) {
+async function drawModel(ctx, model) {
   switch (model.kind) {
     case 'monthly':
-      drawMonthly(ctx, model);
+      await drawMonthly(ctx, model);
       break;
     case 'yearly':
-      drawYearly(ctx, model);
+      await drawYearly(ctx, model);
       break;
     case 'weekly-calendar':
-      drawWeeklyCalendar(ctx, model);
+      await drawWeeklyCalendar(ctx, model);
       break;
     case 'weekly-planner':
-      drawWeeklyPlanner(ctx, model);
+      await drawWeeklyPlanner(ctx, model);
       break;
     case 'class-schedule':
-      drawClassSchedule(ctx, model);
+      await drawClassSchedule(ctx, model);
       break;
     case 'checklist':
-      drawChecklist(ctx, model);
+      await drawChecklist(ctx, model);
       break;
     case 'grocery':
-      drawGrocery(ctx, model);
+      await drawGrocery(ctx, model);
       break;
     case 'habit-tracker':
-      drawHabit(ctx, model);
+      await drawHabit(ctx, model);
       break;
     case 'quarterly':
-      drawQuarterly(ctx, model);
+      await drawQuarterly(ctx, model);
       break;
     case 'todo':
-      drawTodo(ctx, model);
+      await drawTodo(ctx, model);
       break;
     case 'daily-planner':
-      drawDaily(ctx, model);
+      await drawDaily(ctx, model);
       break;
     case 'work-schedule':
-      drawWork(ctx, model);
+      await drawWork(ctx, model);
       break;
     default:
       break;
@@ -91,34 +93,33 @@ function drawModel(ctx, model) {
 }
 
 /** @param {any} ctx @param {string} title */
-function drawTitle(ctx, title) {
+async function drawTitle(ctx, title) {
   const size = 18;
-  const text = safe(title);
-  const textWidth = ctx.fontBold.widthOfTextAtSize(text, size);
-  ctx.page.drawText(text, {
+  const text = normalizePdfText(title);
+  const textWidth = measureText(ctx, text, size, true);
+  await drawText(ctx, text, {
     x: (ctx.width - textWidth) / 2,
     y: ctx.height - ctx.margin - 8,
     size,
-    font: ctx.fontBold,
+    bold: true,
     color: ctx.colors.ink,
   });
 }
 
 /** @param {any} ctx @param {any} model */
-function drawMonthly(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawMonthly(ctx, model) {
+  await drawTitle(ctx, model.title);
   let top = ctx.height - ctx.margin - 28;
   if (model.holidaysOn) {
-    ctx.page.drawText('Red labels mark U.S. federal holidays.', {
+    await drawText(ctx, 'Red labels mark U.S. federal holidays.', {
       x: ctx.margin,
       y: top,
       size: 8,
-      font: ctx.font,
       color: ctx.colors.holiday,
     });
     top -= 14;
   }
-  drawMonthGrid(ctx, model, ctx.margin, ctx.margin, ctx.width - ctx.margin * 2, top - ctx.margin, false);
+  await drawMonthGrid(ctx, model, ctx.margin, ctx.margin, ctx.width - ctx.margin * 2, top - ctx.margin, false);
 }
 
 /**
@@ -130,7 +131,7 @@ function drawMonthly(ctx, model) {
  * @param {number} h
  * @param {boolean} compact
  */
-function drawMonthGrid(ctx, model, x, y, w, h, compact) {
+async function drawMonthGrid(ctx, model, x, y, w, h, compact) {
   const headerH = compact ? 12 : 18;
   const rows = model.weeks.length;
   const gridH = h - headerH;
@@ -150,12 +151,12 @@ function drawMonthGrid(ctx, model, x, y, w, h, compact) {
       borderWidth: 0.6,
     });
     const label = compact ? model.labels[c].slice(0, 2) : model.labels[c];
-    const lw = ctx.fontBold.widthOfTextAtSize(label, labelSize);
-    ctx.page.drawText(label, {
+    const lw = measureText(ctx, label, labelSize, true);
+    await drawText(ctx, label, {
       x: x + c * colW + (colW - lw) / 2,
       y: y + gridH + (compact ? 3 : 5),
       size: labelSize,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
   }
@@ -176,44 +177,43 @@ function drawMonthGrid(ctx, model, x, y, w, h, compact) {
         borderWidth: 0.6,
       });
       if (cell.day == null) continue;
-      ctx.page.drawText(String(cell.day), {
+      await drawText(ctx, String(cell.day), {
         x: cx + 3,
         y: cy + rowH - daySize - 3,
         size: daySize,
-        font: ctx.fontBold,
+        bold: true,
         color: ctx.colors.ink,
       });
       if (!compact && cell.holiday) {
-        const lines = wrap(ctx.font, cell.holiday, 7, colW - 6).slice(0, 2);
-        lines.forEach((line, i) => {
-          ctx.page.drawText(line, {
+        const lines = wrap(ctx, cell.holiday, 7, colW - 6).slice(0, 2);
+        for (let i = 0; i < lines.length; i += 1) {
+          await drawText(ctx, lines[i], {
             x: cx + 3,
             y: cy + rowH - daySize - 14 - i * 8,
             size: 7,
-            font: ctx.font,
             color: ctx.colors.holiday,
           });
-        });
+        }
       }
       if (!compact && cell.note) {
-        const lines = cell.note.split('\n').flatMap((part) => wrap(ctx.font, part, 7, colW - 6)).slice(0, 3);
-        lines.forEach((line, i) => {
-          ctx.page.drawText(line, {
+        const lines = cell.note.split('\n').flatMap((part) => wrap(ctx, part, 7, colW - 6)).slice(0, 3);
+        for (let i = 0; i < lines.length; i += 1) {
+          await drawText(ctx, lines[i], {
             x: cx + 3,
             y: cy + 6 + (lines.length - 1 - i) * 8,
             size: 7,
-            font: ctx.font,
             color: ctx.colors.ink,
+            maxWidth: colW - 6,
           });
-        });
+        }
       }
     }
   }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawYearly(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawYearly(ctx, model) {
+  await drawTitle(ctx, model.title);
   const landscape = ctx.width > ctx.height;
   const cols = landscape ? 4 : 3;
   const rows = landscape ? 3 : 4;
@@ -223,26 +223,26 @@ function drawYearly(ctx, model) {
   const areaH = top - ctx.margin;
   const cellW = (areaW - gap * (cols - 1)) / cols;
   const cellH = (areaH - gap * (rows - 1)) / rows;
-  model.months.forEach((month, index) => {
+  for (let index = 0; index < model.months.length; index += 1) {
+    const month = model.months[index];
     const col = index % cols;
     const row = Math.floor(index / cols);
     const x = ctx.margin + col * (cellW + gap);
     const y = top - (row + 1) * cellH - row * gap;
-    const title = `${month.title}`;
-    ctx.page.drawText(title, {
+    await drawText(ctx, `${month.title}`, {
       x,
       y: y + cellH - 10,
       size: 8,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
-    drawMonthGrid(ctx, month, x, y, cellW, cellH - 12, true);
-  });
+    await drawMonthGrid(ctx, month, x, y, cellW, cellH - 12, true);
+  }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawQuarterly(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawQuarterly(ctx, model) {
+  await drawTitle(ctx, model.title);
   const gap = 10;
   const top = ctx.height - ctx.margin - 28;
   const areaW = ctx.width - ctx.margin * 2;
@@ -250,40 +250,43 @@ function drawQuarterly(ctx, model) {
   const landscape = ctx.width > ctx.height;
   if (landscape) {
     const cellW = (areaW - gap * 2) / 3;
-    model.months.forEach((month, index) => {
+    for (let index = 0; index < model.months.length; index += 1) {
+      const month = model.months[index];
       const x = ctx.margin + index * (cellW + gap);
-      ctx.page.drawText(month.title, {
+      await drawText(ctx, month.title, {
         x,
         y: top - 12,
         size: 10,
-        font: ctx.fontBold,
+        bold: true,
         color: ctx.colors.ink,
       });
-      drawMonthGrid(ctx, month, x, ctx.margin, cellW, areaH - 16, true);
-    });
+      await drawMonthGrid(ctx, month, x, ctx.margin, cellW, areaH - 16, true);
+    }
   } else {
     const cellH = (areaH - gap * 2) / 3;
-    model.months.forEach((month, index) => {
+    for (let index = 0; index < model.months.length; index += 1) {
+      const month = model.months[index];
       const y = top - (index + 1) * cellH - index * gap;
-      ctx.page.drawText(month.title, {
+      await drawText(ctx, month.title, {
         x: ctx.margin,
         y: y + cellH - 12,
         size: 10,
-        font: ctx.fontBold,
+        bold: true,
         color: ctx.colors.ink,
       });
-      drawMonthGrid(ctx, month, ctx.margin, y, areaW, cellH - 16, true);
-    });
+      await drawMonthGrid(ctx, month, ctx.margin, y, areaW, cellH - 16, true);
+    }
   }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawWeeklyCalendar(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawWeeklyCalendar(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 28;
   const areaH = top - ctx.margin;
   const rowH = areaH / 7;
-  model.days.forEach((day, index) => {
+  for (let index = 0; index < model.days.length; index += 1) {
+    const day = model.days[index];
     const y = top - (index + 1) * rowH;
     ctx.page.drawRectangle({
       x: ctx.margin,
@@ -294,34 +297,34 @@ function drawWeeklyCalendar(ctx, model) {
       borderWidth: 0.8,
       color: ctx.colors.white,
     });
-    ctx.page.drawText(`${day.weekday} ${day.day}`, {
+    await drawText(ctx, `${day.weekday} ${day.day}`, {
       x: ctx.margin + 8,
       y: y + rowH - 20,
       size: 11,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
     if (model.showTimes) {
-      ctx.page.drawText('Times', {
+      await drawText(ctx, 'Times', {
         x: ctx.width - ctx.margin - 48,
         y: y + rowH - 20,
         size: 8,
-        font: ctx.font,
         color: ctx.colors.muted,
       });
     }
-  });
+  }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawWeeklyPlanner(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawWeeklyPlanner(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 28;
   const sideW = model.side.length ? 120 : 0;
   const areaW = ctx.width - ctx.margin * 2 - sideW - (sideW ? 8 : 0);
   const colW = areaW / 7;
   const areaH = top - ctx.margin;
-  model.days.forEach((day, index) => {
+  for (let index = 0; index < model.days.length; index += 1) {
+    const day = model.days[index];
     const x = ctx.margin + index * colW;
     ctx.page.drawRectangle({
       x,
@@ -331,15 +334,16 @@ function drawWeeklyPlanner(ctx, model) {
       borderColor: ctx.colors.line,
       borderWidth: 0.8,
     });
-    ctx.page.drawText(day.label, {
+    await drawText(ctx, day.label, {
       x: x + 4,
       y: top - 16,
       size: 9,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
-  });
-  model.side.forEach((label, index) => {
+  }
+  for (let index = 0; index < model.side.length; index += 1) {
+    const label = model.side[index];
     const h = areaH / model.side.length;
     const y = top - (index + 1) * h;
     const x = ctx.width - ctx.margin - sideW;
@@ -351,19 +355,19 @@ function drawWeeklyPlanner(ctx, model) {
       borderColor: ctx.colors.line,
       borderWidth: 0.8,
     });
-    ctx.page.drawText(label, {
+    await drawText(ctx, label, {
       x: x + 6,
       y: y + h - 18,
       size: 10,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
-  });
+  }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawClassSchedule(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawClassSchedule(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 28;
   const timeW = 52;
   const areaW = ctx.width - ctx.margin * 2 - timeW;
@@ -381,15 +385,16 @@ function drawClassSchedule(ctx, model) {
     borderColor: ctx.colors.line,
     borderWidth: 0.5,
   });
-  ctx.page.drawText('Time', {
+  await drawText(ctx, 'Time', {
     x: ctx.margin + 6,
     y: top - 13,
     size: 9,
-    font: ctx.fontBold,
+    bold: true,
     color: ctx.colors.ink,
   });
 
-  model.days.forEach((day, index) => {
+  for (let index = 0; index < model.days.length; index += 1) {
+    const day = model.days[index];
     const x = ctx.margin + timeW + index * colW;
     ctx.page.drawRectangle({
       x,
@@ -400,25 +405,25 @@ function drawClassSchedule(ctx, model) {
       borderColor: ctx.colors.line,
       borderWidth: 0.5,
     });
-    ctx.page.drawText(day, {
+    await drawText(ctx, day, {
       x: x + 6,
       y: top - 13,
       size: 9,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
-  });
+  }
 
-  model.slots.forEach((slot, index) => {
+  for (let index = 0; index < model.slots.length; index += 1) {
+    const slot = model.slots[index];
     const y = top - headerH - (index + 1) * rowH;
-    ctx.page.drawText(formatTimeLabel(slot), {
+    await drawText(ctx, formatTimeLabel(slot), {
       x: ctx.margin + 4,
       y: y + Math.max(2, rowH / 2 - 3),
       size: 7,
-      font: ctx.font,
       color: ctx.colors.ink,
     });
-    model.days.forEach((_, dayIndex) => {
+    for (let dayIndex = 0; dayIndex < model.days.length; dayIndex += 1) {
       ctx.page.drawRectangle({
         x: ctx.margin + timeW + dayIndex * colW,
         y,
@@ -427,8 +432,8 @@ function drawClassSchedule(ctx, model) {
         borderColor: ctx.colors.line,
         borderWidth: 0.4,
       });
-    });
-  });
+    }
+  }
 
   const drawn = new Set();
   for (const item of model.classes) {
@@ -443,7 +448,7 @@ function drawClassSchedule(ctx, model) {
       continue;
     }
     drawn.add(key);
-    const startIndex = Math.max(0, Math.round((item.startMin - model.start) / 30));
+    const startIndex = Math.round((item.startMin - model.start) / 30);
     const span = Math.max(1, Math.round((item.endMin - item.startMin) / 30));
     const x = ctx.margin + timeW + dayIndex * colW + 2;
     const y = top - headerH - (startIndex + span) * rowH + 1;
@@ -456,12 +461,13 @@ function drawClassSchedule(ctx, model) {
       borderColor: ctx.colors.ink,
       borderWidth: 0.6,
     });
-    ctx.page.drawText(safe(item.name).slice(0, 18), {
+    await drawText(ctx, item.name, {
       x: x + 3,
       y: y + span * rowH - 14,
       size: 8,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
+      maxWidth: colW - 10,
     });
   }
 }
@@ -476,13 +482,15 @@ function formatTimeLabel(minutes) {
 }
 
 /** @param {any} ctx @param {any} model */
-function drawChecklist(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawChecklist(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 36;
   const cols = model.groups.length;
   const colW = (ctx.width - ctx.margin * 2) / cols;
-  model.groups.forEach((items, col) => {
-    items.forEach((item, index) => {
+  for (let col = 0; col < model.groups.length; col += 1) {
+    const items = model.groups[col];
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
       const y = top - index * 22;
       const x = ctx.margin + col * colW;
       ctx.page.drawRectangle({
@@ -493,28 +501,28 @@ function drawChecklist(ctx, model) {
         borderColor: ctx.colors.ink,
         borderWidth: 0.8,
       });
-      ctx.page.drawText(safe(item).slice(0, 42), {
+      await drawText(ctx, item, {
         x: x + 16,
         y,
         size: 11,
-        font: ctx.font,
         color: ctx.colors.ink,
+        maxWidth: colW - 22,
       });
-    });
-  });
+    }
+  }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawGrocery(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawGrocery(ctx, model) {
+  await drawTitle(ctx, model.title);
   let y = ctx.height - ctx.margin - 36;
   for (const group of model.groups) {
     if (group.category) {
-      ctx.page.drawText(safe(group.category), {
+      await drawText(ctx, group.category, {
         x: ctx.margin,
         y,
         size: 12,
-        font: ctx.fontBold,
+        bold: true,
         color: ctx.colors.ink,
       });
       y -= 18;
@@ -528,12 +536,12 @@ function drawGrocery(ctx, model) {
         borderColor: ctx.colors.ink,
         borderWidth: 0.8,
       });
-      ctx.page.drawText(safe(item).slice(0, 60), {
+      await drawText(ctx, item, {
         x: ctx.margin + 16,
         y,
         size: 11,
-        font: ctx.font,
         color: ctx.colors.ink,
+        maxWidth: ctx.width - ctx.margin * 2 - 16,
       });
       y -= 20;
     }
@@ -542,40 +550,41 @@ function drawGrocery(ctx, model) {
 }
 
 /** @param {any} ctx @param {any} model */
-function drawHabit(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawHabit(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 32;
   const nameW = 110;
   const areaW = ctx.width - ctx.margin * 2 - nameW;
   const colW = areaW / Math.max(model.days.length, 1);
   const rowH = 22;
-  ctx.page.drawText('Habit', {
+  await drawText(ctx, 'Habit', {
     x: ctx.margin,
     y: top,
     size: 8,
-    font: ctx.fontBold,
+    bold: true,
     color: ctx.colors.ink,
   });
-  model.days.forEach((day, index) => {
+  for (let index = 0; index < model.days.length; index += 1) {
+    const day = model.days[index];
     const x = ctx.margin + nameW + index * colW;
-    ctx.page.drawText(String(day), {
+    await drawText(ctx, String(day), {
       x: x + 1,
       y: top,
       size: 7,
-      font: ctx.font,
       color: ctx.colors.muted,
     });
-  });
-  model.habits.forEach((habit, row) => {
+  }
+  for (let row = 0; row < model.habits.length; row += 1) {
+    const habit = model.habits[row];
     const y = top - 16 - (row + 1) * rowH;
-    ctx.page.drawText(safe(habit).slice(0, 16), {
+    await drawText(ctx, habit, {
       x: ctx.margin,
       y: y + 6,
       size: 9,
-      font: ctx.font,
       color: ctx.colors.ink,
+      maxWidth: nameW - 6,
     });
-    model.days.forEach((_, index) => {
+    for (let index = 0; index < model.days.length; index += 1) {
       ctx.page.drawRectangle({
         x: ctx.margin + nameW + index * colW,
         y,
@@ -584,22 +593,21 @@ function drawHabit(ctx, model) {
         borderColor: ctx.colors.line,
         borderWidth: 0.5,
       });
-    });
-  });
+    }
+  }
 }
 
 /** @param {any} ctx @param {any} model */
-function drawTodo(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawTodo(ctx, model) {
+  await drawTitle(ctx, model.title);
   let top = ctx.height - ctx.margin - 28;
   if (model.dateLabel) {
-    const text = safe(model.dateLabel);
-    const w = ctx.font.widthOfTextAtSize(text, 11);
-    ctx.page.drawText(text, {
+    const text = normalizePdfText(model.dateLabel);
+    const w = measureText(ctx, text, 11, false);
+    await drawText(ctx, text, {
       x: (ctx.width - w) / 2,
       y: top,
       size: 11,
-      font: ctx.font,
       color: ctx.colors.muted,
     });
     top -= 18;
@@ -638,20 +646,20 @@ function drawTodo(ctx, model) {
 }
 
 /** @param {any} ctx @param {any} model */
-function drawDaily(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawDaily(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 28;
   const sideW = (model.showTodo ? 110 : 0) + (model.showNotes ? 110 : 0);
   const areaW = ctx.width - ctx.margin * 2 - sideW;
   const areaH = top - ctx.margin;
   const rowH = areaH / Math.max(model.slots.length, 1);
-  model.slots.forEach((slot, index) => {
+  for (let index = 0; index < model.slots.length; index += 1) {
+    const slot = model.slots[index];
     const y = top - (index + 1) * rowH;
-    ctx.page.drawText(slot.label, {
+    await drawText(ctx, slot.label, {
       x: ctx.margin,
       y: y + rowH / 2 - 3,
       size: 8,
-      font: ctx.font,
       color: ctx.colors.ink,
     });
     ctx.page.drawLine({
@@ -660,18 +668,18 @@ function drawDaily(ctx, model) {
       thickness: 0.5,
       color: ctx.colors.line,
     });
-  });
+  }
   let sideX = ctx.margin + areaW + 8;
   if (model.showTodo) {
-    drawSideBox(ctx, sideX, ctx.margin, 104, areaH, 'To-Do');
+    await drawSideBox(ctx, sideX, ctx.margin, 104, areaH, 'To-Do');
     sideX += 110;
   }
-  if (model.showNotes) drawSideBox(ctx, sideX, ctx.margin, 104, areaH, 'Notes');
+  if (model.showNotes) await drawSideBox(ctx, sideX, ctx.margin, 104, areaH, 'Notes');
 }
 
 /** @param {any} ctx @param {any} model */
-function drawWork(ctx, model) {
-  drawTitle(ctx, model.title);
+async function drawWork(ctx, model) {
+  await drawTitle(ctx, model.title);
   const top = ctx.height - ctx.margin - 32;
   const nameW = 80;
   const areaW = ctx.width - ctx.margin * 2 - nameW;
@@ -689,15 +697,16 @@ function drawWork(ctx, model) {
     borderColor: ctx.colors.line,
     borderWidth: 0.5,
   });
-  ctx.page.drawText('Employee', {
+  await drawText(ctx, 'Employee', {
     x: ctx.margin + 4,
     y: top - 14,
     size: 8,
-    font: ctx.fontBold,
+    bold: true,
     color: ctx.colors.ink,
   });
 
-  model.days.forEach((day, index) => {
+  for (let index = 0; index < model.days.length; index += 1) {
+    const day = model.days[index];
     const x = ctx.margin + nameW + index * colW;
     ctx.page.drawRectangle({
       x,
@@ -708,16 +717,17 @@ function drawWork(ctx, model) {
       borderColor: ctx.colors.line,
       borderWidth: 0.5,
     });
-    ctx.page.drawText(day.label, {
+    await drawText(ctx, day.label, {
       x: x + 3,
       y: top - 14,
       size: 7,
-      font: ctx.fontBold,
+      bold: true,
       color: ctx.colors.ink,
     });
-  });
+  }
 
-  model.employees.forEach((name, row) => {
+  for (let row = 0; row < model.employees.length; row += 1) {
+    const name = model.employees[row];
     const y = top - headerH - (row + 1) * rowH;
     ctx.page.drawRectangle({
       x: ctx.margin,
@@ -727,14 +737,15 @@ function drawWork(ctx, model) {
       borderColor: ctx.colors.line,
       borderWidth: 0.5,
     });
-    ctx.page.drawText(safe(name).slice(0, 12), {
+    await drawText(ctx, name, {
       x: ctx.margin + 4,
       y: y + rowH / 2 - 3,
       size: 9,
-      font: ctx.font,
       color: ctx.colors.ink,
+      maxWidth: nameW - 8,
     });
-    model.days.forEach((day, index) => {
+    for (let index = 0; index < model.days.length; index += 1) {
+      const day = model.days[index];
       const x = ctx.margin + nameW + index * colW;
       ctx.page.drawRectangle({
         x,
@@ -747,16 +758,16 @@ function drawWork(ctx, model) {
       const key = `${name}|${day.year}-${day.month}-${day.day}`;
       const value = model.shifts[key] || '';
       if (value) {
-        ctx.page.drawText(safe(value).slice(0, 10), {
+        await drawText(ctx, value, {
           x: x + 3,
           y: y + rowH / 2 - 3,
           size: 8,
-          font: ctx.font,
           color: ctx.colors.ink,
+          maxWidth: colW - 6,
         });
       }
-    });
-  });
+    }
+  }
 }
 
 /**
@@ -767,7 +778,7 @@ function drawWork(ctx, model) {
  * @param {number} h
  * @param {string} label
  */
-function drawSideBox(ctx, x, y, w, h, label) {
+async function drawSideBox(ctx, x, y, w, h, label) {
   ctx.page.drawRectangle({
     x,
     y,
@@ -776,46 +787,191 @@ function drawSideBox(ctx, x, y, w, h, label) {
     borderColor: ctx.colors.line,
     borderWidth: 0.8,
   });
-  ctx.page.drawText(label, {
+  await drawText(ctx, label, {
     x: x + 6,
     y: y + h - 16,
     size: 10,
-    font: ctx.fontBold,
+    bold: true,
     color: ctx.colors.ink,
   });
 }
 
 /**
- * @param {any} font
+ * @param {any} ctx
+ * @param {string} text
+ * @param {{ x: number, y: number, size: number, bold?: boolean, color: any, maxWidth?: number }} options
+ */
+async function drawText(ctx, text, options) {
+  const value = clipText(ctx, normalizePdfText(text), options.size, Boolean(options.bold), options.maxWidth);
+  if (!value) return;
+  const font = options.bold ? ctx.fontBold : ctx.font;
+  if (fontCanEncode(font, value)) {
+    ctx.page.drawText(value, {
+      x: options.x,
+      y: options.y,
+      size: options.size,
+      font,
+      color: options.color,
+    });
+    return;
+  }
+  if (!canRasterize()) return;
+  const raster = rasterizeText(value, options);
+  const image = await ctx.doc.embedPng(raster.bytes);
+  ctx.page.drawImage(image, {
+    x: options.x,
+    y: options.y - raster.descent,
+    width: raster.width,
+    height: raster.height,
+  });
+}
+
+/**
+ * @param {any} ctx
+ * @param {string} text
+ * @param {number} size
+ * @param {boolean} bold
+ */
+function measureText(ctx, text, size, bold) {
+  const value = normalizePdfText(text);
+  const font = bold ? ctx.fontBold : ctx.font;
+  if (fontCanEncode(font, value)) return font.widthOfTextAtSize(value, size);
+  if (!canRasterize()) return value.length * size * 0.6;
+  const canvas = document.createElement('canvas');
+  const paint = canvas.getContext('2d');
+  if (!paint) return value.length * size * 0.6;
+  paint.font = `${bold ? '700' : '400'} ${size}px ${FONT_STACK}`;
+  return paint.measureText(value).width;
+}
+
+/**
+ * @param {any} ctx
  * @param {string} text
  * @param {number} size
  * @param {number} maxWidth
  */
-function wrap(font, text, size, maxWidth) {
-  const words = safe(text).split(/\s+/).filter(Boolean);
+function wrap(ctx, text, size, maxWidth) {
+  const value = normalizePdfText(text);
+  if (!value) return [];
+  if (/\s/.test(value) && fontCanEncode(ctx.font, value)) {
+    const words = value.split(/\s+/).filter(Boolean);
+    /** @type {string[]} */
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (measureText(ctx, next, size, false) <= maxWidth) line = next;
+      else {
+        if (line) lines.push(line);
+        line = word;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
   /** @type {string[]} */
   const lines = [];
   let line = '';
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(next, size) <= maxWidth) line = next;
+  for (const char of value) {
+    const next = `${line}${char}`;
+    if (!line || measureText(ctx, next, size, false) <= maxWidth) line = next;
     else {
-      if (line) lines.push(line);
-      line = word;
+      lines.push(line);
+      line = char;
     }
   }
   if (line) lines.push(line);
   return lines;
 }
 
+/**
+ * @param {any} ctx
+ * @param {string} text
+ * @param {number} size
+ * @param {boolean} bold
+ * @param {number} [maxWidth]
+ */
+function clipText(ctx, text, size, bold, maxWidth) {
+  if (!maxWidth || measureText(ctx, text, size, bold) <= maxWidth) return text;
+  let clipped = '';
+  for (const char of text) {
+    const next = `${clipped}${char}`;
+    if (measureText(ctx, next, size, bold) > maxWidth) break;
+    clipped = next;
+  }
+  return clipped;
+}
+
+/** @param {any} font @param {string} text */
+function fontCanEncode(font, text) {
+  if (!text) return true;
+  try {
+    font.widthOfTextAtSize(text, 10);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function canRasterize() {
+  return typeof document !== 'undefined' && typeof document.createElement === 'function';
+}
+
+/**
+ * @param {string} text
+ * @param {{ size: number, bold?: boolean, color: any }} options
+ */
+function rasterizeText(text, options) {
+  const canvas = document.createElement('canvas');
+  const paint = canvas.getContext('2d');
+  if (!paint) {
+    return { bytes: new Uint8Array(), width: 0, height: 0, descent: 0 };
+  }
+  const weight = options.bold ? '700' : '400';
+  paint.font = `${weight} ${options.size * RASTER_SCALE}px ${FONT_STACK}`;
+  const metrics = paint.measureText(text);
+  const ascent = Math.ceil((metrics.actualBoundingBoxAscent || options.size * RASTER_SCALE * 0.8) + 2);
+  const descent = Math.ceil((metrics.actualBoundingBoxDescent || options.size * RASTER_SCALE * 0.25) + 2);
+  const widthPx = Math.ceil(metrics.width + 4);
+  const heightPx = ascent + descent;
+  canvas.width = Math.max(1, widthPx);
+  canvas.height = Math.max(1, heightPx);
+  paint.font = `${weight} ${options.size * RASTER_SCALE}px ${FONT_STACK}`;
+  paint.textBaseline = 'alphabetic';
+  paint.fillStyle = rgbToCss(options.color);
+  paint.fillText(text, 2, ascent);
+  return {
+    bytes: canvasToPngBytes(canvas),
+    width: canvas.width / RASTER_SCALE,
+    height: canvas.height / RASTER_SCALE,
+    descent: descent / RASTER_SCALE,
+  };
+}
+
+/** @param {HTMLCanvasElement} canvas */
+function canvasToPngBytes(canvas) {
+  const dataUrl = canvas.toDataURL('image/png');
+  const binary = atob(dataUrl.split(',')[1] || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** @param {any} color */
+function rgbToCss(color) {
+  const r = Math.round((color?.red ?? INK.r) * 255);
+  const g = Math.round((color?.green ?? INK.g) * 255);
+  const b = Math.round((color?.blue ?? INK.b) * 255);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 /** @param {string} text */
-function safe(text) {
+function normalizePdfText(text) {
   return String(text || '')
     .replace(/[\u2012\u2013\u2014\u2212]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/\u2026/g, '...')
-    .replace(/[^\x20-\x7E]/g, '?');
+    .replace(/\u2026/g, '...');
 }
 
 /**
