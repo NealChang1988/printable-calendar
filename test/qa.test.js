@@ -152,6 +152,58 @@ test('QA fixes: typing, print, class range, and Unicode PDF', { timeout: 300000 
       await page.emulateMediaType('screen');
     }
 
+    for (const paper of ['letter', 'a4']) {
+      await openTool(page, server.url, '/quarterly-calendar');
+      await page.click(`[data-setting="paper"][data-value="${paper}"]`);
+      await page.click('[data-setting="orientation"][data-value="portrait"]');
+      const pageStyle = await page.$eval('#print-page-style', (el) => el.textContent || '');
+      assert.match(pageStyle, new RegExp(`size:\\s*${paper === 'a4' ? 'A4' : 'letter'}\\s+portrait`));
+      await page.setViewport({ width: paper === 'a4' ? 794 : 816, height: paper === 'a4' ? 1123 : 1056 });
+      await page.emulateMediaType('print');
+      const months = await page.$$eval('[data-month]', (nodes) => nodes.map((node) => node.dataset.month));
+      assert.deepEqual(months, ['April 2027', 'May 2027', 'June 2027']);
+      const mayRows = await page.$$eval('[data-month="May 2027"] tbody tr', (rows) => rows.length);
+      assert.equal(mayRows, 6, `May 2027 should span 6 week rows, got ${mayRows}`);
+      const printed = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+      const printedDoc = await PDFLib.PDFDocument.load(printed);
+      assert.equal(printedDoc.getPageCount(), 1, `/quarterly-calendar ${paper} portrait printed ${printedDoc.getPageCount()} pages`);
+      const printLayout = await page.evaluate(() => {
+        const sheet = document.querySelector('.sheet');
+        const months = [...document.querySelectorAll('[data-month]')].map((node) => {
+          const heading = node.querySelector('h3');
+          const grid = node.querySelector('table');
+          return {
+            title: node.dataset.month,
+            heading: heading?.textContent || '',
+            hasGrid: Boolean(grid),
+            headingBottom: heading?.getBoundingClientRect().bottom ?? 0,
+            gridTop: grid?.getBoundingClientRect().top ?? 0,
+            gridBottom: grid?.getBoundingClientRect().bottom ?? 0,
+          };
+        });
+        return {
+          sheetBottom: sheet?.getBoundingClientRect().bottom ?? 0,
+          months,
+        };
+      });
+      assert.deepEqual(printLayout.months.map((month) => month.title), ['April 2027', 'May 2027', 'June 2027']);
+      for (const month of printLayout.months) {
+        assert.equal(month.heading, month.title);
+        assert.equal(month.hasGrid, true, `${month.title} missing calendar grid`);
+        assert.ok(month.gridTop >= month.headingBottom - 1, `${month.title} heading separated from its grid`);
+        assert.ok(month.gridBottom <= printLayout.sheetBottom + 1, `${month.title} grid clipped`);
+      }
+      const printedSize = printedDoc.getPage(0).getSize();
+      if (paper === 'letter') {
+        assert.equal(Math.round(printedSize.width), 612);
+        assert.equal(Math.round(printedSize.height), 792);
+      } else {
+        assert.ok(Math.abs(printedSize.width - 595.28) < 1, `A4 portrait width ${printedSize.width}`);
+        assert.ok(Math.abs(printedSize.height - 841.89) < 1, `A4 portrait height ${printedSize.height}`);
+      }
+      await page.emulateMediaType('screen');
+    }
+
     await page.setViewport({ width: 1280, height: 900 });
     const todoBoxes = await (async () => {
       await openTool(page, server.url, '/to-do-list');

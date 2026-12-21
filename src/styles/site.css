@@ -345,6 +345,28 @@ textarea { min-height: 120px; resize: vertical; }
   .month-grid td { height: 0.72in; }
   .mini .month-grid th, .mini .month-grid td { height: 14px; font-size: 8px; padding: 0; }
   .mini-months, .quarter-grid { gap: 6px; }
+  .sheet.portrait .quarter-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .sheet.portrait .quarter-grid section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .sheet.portrait .quarter-grid h3 {
+    margin: 0 0 2px;
+    font-size: 12px;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  .sheet.portrait .quarter-grid .month-grid th,
+  .sheet.portrait .quarter-grid .month-grid td {
+    height: 0.32in;
+    padding: 1px 2px;
+    font-size: 9px;
+    line-height: 1.1;
+  }
   .habit-grid, .work-grid, .class-grid, .month-grid { width: 100% !important; table-layout: fixed; }
   .habit-grid th, .habit-grid td { padding: 1px; font-size: 8px; }
   .habit-grid th[data-day] { white-space: nowrap; }
