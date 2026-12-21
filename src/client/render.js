@@ -345,12 +345,12 @@ function renderTodo(sheet, model) {
     row.className = 'todo-row';
     if (model.priority) {
       const pri = document.createElement('span');
-      pri.className = 'box';
+      pri.className = 'box todo-box';
       pri.dataset.priority = 'true';
       row.appendChild(pri);
     }
     const box = document.createElement('span');
-    box.className = 'box';
+    box.className = 'box todo-box';
     row.appendChild(box);
     sheet.appendChild(row);
   }

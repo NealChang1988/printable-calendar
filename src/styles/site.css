@@ -191,6 +191,12 @@ a { color: var(--accent); }
   margin-bottom: 8px;
   min-height: 64px;
 }
+.todo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
 .planner-grid, .daily-layout, .check-cols, .planner-wrap, .planner-side {
   display: grid;
   gap: 8px;
@@ -209,6 +215,18 @@ a { color: var(--accent); }
   border: 1.5px solid var(--ink);
   flex: 0 0 16px;
   margin-top: 3px;
+  box-sizing: border-box;
+}
+.todo-box,
+.todo-row .box {
+  display: inline-block;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
+  box-sizing: border-box;
+  margin-top: 0;
 }
 
 .settings {
@@ -290,13 +308,61 @@ textarea { min-height: 120px; resize: vertical; }
 }
 
 @media print {
-  body { background: #fff; }
+  html, body {
+    background: #fff;
+    overflow: visible;
+    width: auto;
+    height: auto;
+  }
   .site-header, .site-footer, .settings, .actions, .how, .example, .faq, .guide, .share-block, .related, .tabs, .hero, .store-note, .day-editor, .menu-btn, .mobile-panel, .ad-slot, .no-print {
     display: none !important;
   }
-  .site-header, main, .wrap, .preview-frame { width: auto; margin: 0; padding: 0; background: none; }
+  .site-header, main, .wrap, .workspace, .preview-pane, .preview-frame, .preview-scale {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  .workspace { display: block !important; }
   .preview-scale { transform: none !important; }
-  .sheet { box-shadow: none; }
+  .sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0.12in !important;
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .sheet-title { font-size: 16px; margin-bottom: 6px; }
+  .month-grid td { height: 0.72in; }
+  .mini .month-grid th, .mini .month-grid td { height: 14px; font-size: 8px; padding: 0; }
+  .mini-months, .quarter-grid { gap: 6px; }
+  .habit-grid, .work-grid, .class-grid, .month-grid { width: 100% !important; table-layout: fixed; }
+  .habit-grid th, .habit-grid td { padding: 1px; font-size: 8px; }
+  .habit-grid th[data-day] { white-space: nowrap; }
+  .todo-row {
+    min-height: 0;
+    padding: 3px 6px;
+    margin-bottom: 3px;
+    break-inside: avoid;
+  }
+  .todo-box,
+  .todo-row .box {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    min-width: 14px;
+    min-height: 14px;
+    box-sizing: border-box;
+  }
 }
 
-@page { margin: 0.4in; }
+@page { size: letter portrait; margin: 0.35in; }
