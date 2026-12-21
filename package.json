@@ -1,0 +1,30 @@
+{
+  "name": "printable-calendar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Printable monthly, yearly, weekly, and planner PDFs generated in the browser.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.js",
+    "serve": "node scripts/serve.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NealChang1988/printable-calendar.git"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "puppeteer-core": "^24.43.1",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.0"
+  }
+}
