@@ -1,14 +1,20 @@
 const GA4_ID = window.PRINTABLE_CALENDAR_GA4_ID || '';
 
 function stripUrl(value) {
+  if (!value) return '';
   try {
     const url = new URL(value, location.origin);
-    url.search = '';
-    url.hash = '';
-    return url.toString();
+    return url.origin + url.pathname;
   } catch {
     return '';
   }
+}
+
+function cleanPageFields() {
+  return {
+    page_location: stripUrl(location.href),
+    page_referrer: stripUrl(document.referrer),
+  };
 }
 
 export function initAnalytics() {
@@ -17,11 +23,19 @@ export function initAnalytics() {
   window.gtag = function gtag() {
     window.dataLayer.push(arguments);
   };
+  window.gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'granted',
+  });
+  const pageFields = cleanPageFields();
+  window.gtag('set', pageFields);
   window.gtag('js', new Date());
   window.gtag('config', GA4_ID, {
     send_page_view: true,
-    page_location: stripUrl(location.href),
-    page_referrer: stripUrl(document.referrer),
+    page_location: pageFields.page_location,
+    page_referrer: pageFields.page_referrer,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   });
@@ -37,6 +51,7 @@ export function initAnalytics() {
  */
 export function track(name, params = {}) {
   if (!GA4_ID || typeof window.gtag !== 'function') return;
+  window.gtag('set', cleanPageFields());
   window.gtag('event', name, {
     tool_page: document.body.dataset.tool || document.body.dataset.page || 'site',
     site_language: 'en',
