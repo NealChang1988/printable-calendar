@@ -99,14 +99,6 @@ function toolHtml(page) {
           { '@type': 'ListItem', position: 2, name: page.name, item: abs(page.path) },
         ],
       },
-      {
-        '@type': 'FAQPage',
-        mainEntity: page.faqs.map((faq) => ({
-          '@type': 'Question',
-          name: faq.q,
-          acceptedAnswer: { '@type': 'Answer', text: faq.a },
-        })),
-      },
     ],
   };
 

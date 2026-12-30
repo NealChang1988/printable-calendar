@@ -45,6 +45,75 @@ test('build output exists with required pages, titles, JSON-LD, og images, and f
   assert.match(sitemap, /yearly-calendar/);
 });
 
+test('built HTML has no FAQPage or HowTo JSON-LD and keeps WebApplication JSON-LD', async () => {
+  if (!(await exists(join(dist, 'index.html')))) {
+    const built = spawnSync('npm', ['run', 'build'], { encoding: 'utf8', env: { ...process.env, SITE_URL: 'https://printable-calendar-preview.nealchang1988.workers.dev' } });
+    assert.equal(built.status, 0, built.stderr || built.stdout);
+  }
+
+  const htmlFiles = [
+    join(dist, 'index.html'),
+    join(dist, '404.html'),
+    join(dist, 'about', 'index.html'),
+    join(dist, 'privacy', 'index.html'),
+    ...TOOL_PAGES.filter((page) => page.path !== '/').map((page) => join(dist, page.path.slice(1), 'index.html')),
+  ];
+
+  for (const file of htmlFiles) {
+    const html = await readFile(file, 'utf8');
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.ok(blocks.length > 0, `JSON-LD missing in ${file}`);
+    const types = [];
+    for (const block of blocks) {
+      const data = JSON.parse(block[1]);
+      collectJsonLdTypes(data, types);
+      assert.equal(block[1].includes('"FAQPage"'), false, `FAQPage JSON-LD still present in ${file}`);
+      assert.equal(block[1].includes('"HowTo"'), false, `HowTo JSON-LD still present in ${file}`);
+    }
+    assert.equal(types.includes('FAQPage'), false, `FAQPage type still present in ${file}`);
+    assert.equal(types.includes('HowTo'), false, `HowTo type still present in ${file}`);
+  }
+
+  for (const page of TOOL_PAGES) {
+    const file = page.path === '/' ? join(dist, 'index.html') : join(dist, page.path.slice(1), 'index.html');
+    const html = await readFile(file, 'utf8');
+    const json = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    assert.ok(json, `JSON-LD missing on ${page.path}`);
+    const data = JSON.parse(json[1]);
+    const types = collectJsonLdTypes(data, []);
+    assert.equal(types.includes('WebApplication'), true, `WebApplication JSON-LD missing on ${page.path}`);
+    assert.equal(types.includes('BreadcrumbList'), true, `BreadcrumbList JSON-LD missing on ${page.path}`);
+    assert.match(html, /<section class="faq">/);
+    assert.match(html, /<h2>FAQ<\/h2>/);
+    for (const faq of page.faqs) {
+      assert.match(html, new RegExp(escapeRegExp(faq.q)));
+      assert.match(html, new RegExp(escapeRegExp(faq.a)));
+    }
+  }
+});
+
+function collectJsonLdTypes(value, types) {
+  if (Array.isArray(value)) {
+    for (const item of value) collectJsonLdTypes(item, types);
+    return types;
+  }
+  if (value && typeof value === 'object') {
+    const type = value['@type'];
+    if (typeof type === 'string') types.push(type);
+    else if (Array.isArray(type)) {
+      for (const item of type) {
+        if (typeof item === 'string') types.push(item);
+      }
+    }
+    for (const nested of Object.values(value)) collectJsonLdTypes(nested, types);
+  }
+  return types;
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 async function exists(path) {
   try {
     await stat(path);
