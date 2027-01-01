@@ -70,8 +70,8 @@ function renderMonthly(sheet, model, mini) {
   sheet.appendChild(monthTable(model, mini));
 }
 
-/** @param {any} model @param {boolean} mini */
-function monthTable(model, mini) {
+/** @param {any} model @param {boolean} mini @param {{ holidayMarks?: boolean }} [options] */
+function monthTable(model, mini, options = {}) {
   const table = document.createElement('table');
   table.className = 'month-grid';
   const thead = document.createElement('thead');
@@ -99,10 +99,15 @@ function monthTable(model, mini) {
         num.textContent = String(cell.day);
         td.appendChild(num);
         if (cell.holiday) {
-          const hol = document.createElement('span');
-          hol.className = 'holiday';
-          hol.textContent = cell.holiday;
-          td.appendChild(hol);
+          if (options.holidayMarks) {
+            td.classList.add('holiday-day');
+            td.title = cell.holiday;
+          } else {
+            const hol = document.createElement('span');
+            hol.className = 'holiday';
+            hol.textContent = cell.holiday;
+            td.appendChild(hol);
+          }
         }
         if (cell.note) {
           const note = document.createElement('span');
@@ -131,10 +136,30 @@ function renderYearly(sheet, model, orientation) {
     const h = document.createElement('h3');
     h.textContent = month.title;
     block.appendChild(h);
-    block.appendChild(monthTable(month, true));
+    block.appendChild(monthTable(month, true, { holidayMarks: true }));
     wrap.appendChild(block);
   });
   sheet.appendChild(wrap);
+  if (model.holidaysOn && model.holidayLegend?.entries?.length) {
+    sheet.appendChild(renderYearlyHolidayLegend(model.holidayLegend));
+  }
+}
+
+/** @param {{ title: string, entries: Array<{ label: string }> }} legend */
+function renderYearlyHolidayLegend(legend) {
+  const section = document.createElement('section');
+  section.className = 'yearly-holidays';
+  const heading = document.createElement('h3');
+  heading.textContent = legend.title;
+  section.appendChild(heading);
+  const list = document.createElement('ul');
+  for (const entry of legend.entries) {
+    const item = document.createElement('li');
+    item.textContent = entry.label;
+    list.appendChild(item);
+  }
+  section.appendChild(list);
+  return section;
 }
 
 /** @param {HTMLElement} sheet @param {any} model @param {string} orientation */
