@@ -100,6 +100,7 @@ test('acceptance flows and 375px overflow', { timeout: 180000 }, async () => {
     assert.equal(await page.$eval('.sheet-title', (el) => el.textContent), 'January 3 – January 9, 2027');
 
     await page.goto(`${server.url}/quarterly-calendar`, { waitUntil: 'networkidle0' });
+    await clickChip(page, 'year', '2027');
     await clickChip(page, 'quarter', '2');
     const quarter = await page.$$eval('[data-month]', (nodes) => nodes.map((node) => node.dataset.month));
     assert.deepEqual(quarter, ['April 2027', 'May 2027', 'June 2027']);
@@ -113,6 +114,7 @@ test('acceptance flows and 375px overflow', { timeout: 180000 }, async () => {
     assert.equal((await page.$$('.habit-grid tr[data-habit]')).length, 2);
 
     await page.goto(`${server.url}/daily-planner`, { waitUntil: 'networkidle0' });
+    await page.$eval('input[type="date"]', (el) => { el.value = '2027-01-04'; el.dispatchEvent(new Event('change')); });
     await clickChip(page, 'interval', '30');
     assert.equal(await page.$eval('.sheet-title', (el) => el.textContent), 'Monday, January 4, 2027');
     assert.equal((await page.$$('.daily-row')).length, 33);
@@ -121,6 +123,7 @@ test('acceptance flows and 375px overflow', { timeout: 180000 }, async () => {
     assert.match(await page.content(), /Math/);
 
     await page.goto(`${server.url}/work-schedule-maker`, { waitUntil: 'networkidle0' });
+    await page.$eval('input[type="date"]', (el) => { el.value = '2027-01-04'; el.dispatchEvent(new Event('change')); });
     const headers = await page.$$eval('.work-grid th[data-day-label]', (nodes) => nodes.map((node) => node.textContent));
     assert.deepEqual(headers, ['Mon 1/4', 'Tue 1/5', 'Wed 1/6', 'Thu 1/7', 'Fri 1/8', 'Sat 1/9', 'Sun 1/10']);
     assert.equal((await page.$$('.work-grid tr[data-employee]')).length, 3);

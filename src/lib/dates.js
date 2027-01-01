@@ -11,8 +11,53 @@ export const WEEKDAYS_LONG = [
 
 export const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** Historical floor for the year picker. Dynamic bounds may start earlier. */
 export const YEAR_MIN = 2025;
-export const YEAR_MAX = 2030;
+
+/**
+ * Local calendar parts. Uses local getters, never UTC ISO slicing.
+ * @param {Date} [now]
+ */
+export function localDateParts(now = new Date()) {
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    day: now.getDate(),
+  };
+}
+
+/**
+ * Inclusive year range for pickers and date inputs:
+ * from Math.min(2025, currentYear - 1) through currentYear + 3,
+ * expanded to include any extra years (for example a saved localStorage year).
+ * @param {Date} [now]
+ * @param {number[]} [extraYears]
+ */
+export function yearBounds(now = new Date(), extraYears = []) {
+  const currentYear = now.getFullYear();
+  let min = Math.min(YEAR_MIN, currentYear - 1);
+  let max = currentYear + 3;
+  for (const year of extraYears) {
+    const value = Number(year);
+    if (!Number.isInteger(value)) continue;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return { min, max };
+}
+
+/**
+ * @param {Date} [now]
+ * @param {number[]} [extraYears]
+ * @returns {number[]}
+ */
+export function yearOptions(now = new Date(), extraYears = []) {
+  const { min, max } = yearBounds(now, extraYears);
+  /** @type {number[]} */
+  const years = [];
+  for (let year = min; year <= max; year += 1) years.push(year);
+  return years;
+}
 
 /**
  * @param {number} year
@@ -193,9 +238,14 @@ export function formatShortMd(date) {
   return `${date.month}/${date.day}`;
 }
 
-/** @param {number} year */
-export function clampYear(year) {
-  if (year < YEAR_MIN) return YEAR_MIN;
-  if (year > YEAR_MAX) return YEAR_MAX;
+/**
+ * @param {number} year
+ * @param {Date} [now]
+ * @param {number[]} [extraYears]
+ */
+export function clampYear(year, now = new Date(), extraYears = []) {
+  const { min, max } = yearBounds(now, extraYears);
+  if (year < min) return min;
+  if (year > max) return max;
   return year;
 }

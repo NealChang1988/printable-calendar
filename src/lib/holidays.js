@@ -68,13 +68,18 @@ export function usFederalHolidays(year) {
     holidays.push({ year, month: item.month, day: item.day, name: item.name, observed: false });
     const observed = observedDate(year, item.month, item.day);
     if (observed.year !== year || observed.month !== item.month || observed.day !== item.day) {
-      holidays.push({
-        year: observed.year,
-        month: observed.month,
-        day: observed.day,
-        name: `${item.name} (observed)`,
-        observed: true,
-      });
+      // Keep observed dates that fall in this holiday year. A Saturday New Year's
+      // Day is observed on December 31 of the previous year; that date is added
+      // once by the previous year's next-New-Year block below.
+      if (observed.year === year) {
+        holidays.push({
+          year: observed.year,
+          month: observed.month,
+          day: observed.day,
+          name: `${item.name} (observed)`,
+          observed: true,
+        });
+      }
     }
   }
 
@@ -99,7 +104,7 @@ export function usFederalHolidays(year) {
  * @param {number} day
  */
 export function holidaysOn(holidays, year, month, day) {
-  return holidays.filter((item) => item.year === year && item.month === month && item.day === day);
+  return dedupeHolidayNames(holidays.filter((item) => item.year === year && item.month === month && item.day === day));
 }
 
 /**
@@ -108,5 +113,24 @@ export function holidaysOn(holidays, year, month, day) {
  */
 export function holidaysForMonth(year, month) {
   const years = [year - 1, year, year + 1];
-  return years.flatMap((value) => usFederalHolidays(value)).filter((item) => item.year === year && item.month === month);
+  const items = years.flatMap((value) => usFederalHolidays(value)).filter((item) => item.year === year && item.month === month);
+  return dedupeHolidayNames(items);
+}
+
+/**
+ * Keep the first holiday of each name on a given date.
+ * @param {Holiday[]} holidays
+ * @returns {Holiday[]}
+ */
+export function dedupeHolidayNames(holidays) {
+  const seen = new Set();
+  /** @type {Holiday[]} */
+  const unique = [];
+  for (const item of holidays) {
+    const key = `${item.year}-${item.month}-${item.day}|${item.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(item);
+  }
+  return unique;
 }
