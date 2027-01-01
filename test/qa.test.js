@@ -86,6 +86,10 @@ test('QA fixes: typing, print, class range, and Unicode PDF', { timeout: 300000 
         orientation: 'landscape',
         size: { width: 792, height: 612 },
         expect: ['April', 'May', 'June'],
+        setup: async (page) => {
+          await page.click('[data-setting="year"][data-value="2027"]');
+          await page.click('[data-setting="quarter"][data-value="2"]');
+        },
       },
       {
         path: '/habit-tracker',
