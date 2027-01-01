@@ -108,13 +108,54 @@ export function yearlyModel(settings) {
   const title = first.year === last.year
     ? `${first.year} Yearly Calendar`
     : `${MONTHS[first.month - 1]} ${first.year} – ${MONTHS[last.month - 1]} ${last.year}`;
+  const holidaysOn = Boolean(settings.holidays);
   return {
     kind: 'yearly',
     title,
     months,
     labels: weekdayLabels(settings.weekStart),
-    holidaysOn: Boolean(settings.holidays),
+    holidaysOn,
+    holidayLegend: holidaysOn ? yearlyHolidayLegend(months) : { title: '', entries: [] },
   };
+}
+
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Deduplicated holiday legend rows for a yearly calendar model.
+ * @param {Array<{ year: number, month: number, weeks: Array<Array<{ day: number | null, holiday: string }>> }>} months
+ */
+export function yearlyHolidayLegend(months) {
+  const years = [...new Set(months.map((month) => month.year))];
+  const spanYears = years.length > 1;
+  const title = spanYears
+    ? `US Holidays (${years[0]}\u2013${years[years.length - 1]})`
+    : `US Holidays (${years[0]})`;
+  /** @type {{ year: number, month: number, day: number, name: string, dateLabel: string, label: string }[]} */
+  const entries = [];
+  const seen = new Set();
+  for (const month of months) {
+    for (const cell of month.weeks.flat()) {
+      if (cell.day == null || !cell.holiday) continue;
+      for (const name of cell.holiday.split(', ')) {
+        const key = `${month.year}-${month.month}-${cell.day}|${name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const dateLabel = spanYears
+          ? `${MONTH_ABBR[month.month - 1]} ${cell.day}, ${month.year}`
+          : `${MONTH_ABBR[month.month - 1]} ${cell.day}`;
+        entries.push({
+          year: month.year,
+          month: month.month,
+          day: cell.day,
+          name,
+          dateLabel,
+          label: `${dateLabel} \u2014 ${name}`,
+        });
+      }
+    }
+  }
+  return { title, entries };
 }
 
 /**

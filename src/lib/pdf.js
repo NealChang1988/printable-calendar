@@ -9,6 +9,7 @@ const INK = { r: 0.11, g: 0.1, b: 0.09 };
 const MUTED = { r: 0.4, g: 0.38, b: 0.35 };
 const LINE = { r: 0.75, g: 0.72, b: 0.68 };
 const HOLIDAY = { r: 0.61, g: 0.14, b: 0.21 };
+const HOLIDAY_FILL = { r: 0.965, g: 0.894, b: 0.831 };
 const WEEKEND = { r: 0.95, g: 0.93, b: 0.89 };
 const HEADER_BG = { r: 0.93, g: 0.91, b: 0.87 };
 const FONT_STACK = 'system-ui, -apple-system, "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", "WenQuanYi Micro Hei", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
@@ -29,6 +30,7 @@ export async function buildPdf(PDFLib, model, options) {
     muted: rgb(MUTED.r, MUTED.g, MUTED.b),
     line: rgb(LINE.r, LINE.g, LINE.b),
     holiday: rgb(HOLIDAY.r, HOLIDAY.g, HOLIDAY.b),
+    holidayFill: rgb(HOLIDAY_FILL.r, HOLIDAY_FILL.g, HOLIDAY_FILL.b),
     weekend: rgb(WEEKEND.r, WEEKEND.g, WEEKEND.b),
     header: rgb(HEADER_BG.r, HEADER_BG.g, HEADER_BG.b),
     white: rgb(1, 1, 1),
@@ -130,8 +132,9 @@ async function drawMonthly(ctx, model) {
  * @param {number} w
  * @param {number} h
  * @param {boolean} compact
+ * @param {{ holidayMarks?: boolean }} [options]
  */
-async function drawMonthGrid(ctx, model, x, y, w, h, compact) {
+async function drawMonthGrid(ctx, model, x, y, w, h, compact, options = {}) {
   const headerH = compact ? 12 : 18;
   const rows = model.weeks.length;
   const gridH = h - headerH;
@@ -167,12 +170,13 @@ async function drawMonthGrid(ctx, model, x, y, w, h, compact) {
       const cx = x + c * colW;
       const cy = y + gridH - (r + 1) * rowH;
       const weekend = cell.weekend && model.weekendShade;
+      const holidayMark = Boolean(options.holidayMarks && cell.holiday);
       ctx.page.drawRectangle({
         x: cx,
         y: cy,
         width: colW,
         height: rowH,
-        color: weekend ? ctx.colors.weekend : ctx.colors.white,
+        color: holidayMark ? ctx.colors.holidayFill : weekend ? ctx.colors.weekend : ctx.colors.white,
         borderColor: ctx.colors.line,
         borderWidth: 0.6,
       });
@@ -182,7 +186,7 @@ async function drawMonthGrid(ctx, model, x, y, w, h, compact) {
         y: cy + rowH - daySize - 3,
         size: daySize,
         bold: true,
-        color: ctx.colors.ink,
+        color: holidayMark ? ctx.colors.holiday : ctx.colors.ink,
       });
       if (!compact && cell.holiday) {
         const lines = wrap(ctx, cell.holiday, 7, colW - 6).slice(0, 2);
@@ -220,7 +224,9 @@ async function drawYearly(ctx, model) {
   const gap = 8;
   const top = ctx.height - ctx.margin - 28;
   const areaW = ctx.width - ctx.margin * 2;
-  const areaH = top - ctx.margin;
+  const legend = yearlyLegendLayout(ctx, model, 3);
+  const legendGap = legend.height ? 8 : 0;
+  const areaH = top - ctx.margin - legend.height - legendGap;
   const cellW = (areaW - gap * (cols - 1)) / cols;
   const cellH = (areaH - gap * (rows - 1)) / rows;
   for (let index = 0; index < model.months.length; index += 1) {
@@ -236,7 +242,109 @@ async function drawYearly(ctx, model) {
       bold: true,
       color: ctx.colors.ink,
     });
-    await drawMonthGrid(ctx, month, x, y, cellW, cellH - 12, true);
+    await drawMonthGrid(ctx, month, x, y, cellW, cellH - 12, true, {
+      holidayMarks: Boolean(model.holidaysOn),
+    });
+  }
+  if (legend.height) {
+    await drawYearlyHolidayLegend(ctx, legend, ctx.margin);
+  }
+}
+
+/**
+ * @param {any} ctx
+ * @param {any} model
+ * @param {number} preferredCols
+ */
+function yearlyLegendLayout(ctx, model, preferredCols) {
+  const entries = model.holidaysOn ? (model.holidayLegend?.entries || []) : [];
+  if (!entries.length) {
+    return {
+      height: 0,
+      cols: preferredCols,
+      size: 6.5,
+      lineH: 8,
+      titleH: 12,
+      colW: 0,
+      gap: 8,
+      rows: [],
+      wrapped: [],
+      title: '',
+      bottom: ctx.margin,
+    };
+  }
+  const gap = 8;
+  const areaW = ctx.width - ctx.margin * 2;
+  const size = 6.5;
+  const lineH = 8;
+  const titleH = 12;
+  let cols = preferredCols;
+  const longest = entries.reduce((max, entry) => Math.max(max, measureText(ctx, entry.label, size, false)), 0);
+  while (cols > 1 && longest > (areaW - gap * (cols - 1)) / cols - 2) cols -= 1;
+  const colW = (areaW - gap * (cols - 1)) / cols;
+  const wrapped = entries.map((entry) => wrap(ctx, entry.label, size, colW - 2));
+  const rowCount = Math.ceil(entries.length / cols);
+  /** @type {number[]} */
+  const rowLines = [];
+  for (let row = 0; row < rowCount; row += 1) {
+    let maxLines = 1;
+    for (let col = 0; col < cols; col += 1) {
+      const index = row * cols + col;
+      if (index < wrapped.length) maxLines = Math.max(maxLines, wrapped[index].length || 1);
+    }
+    rowLines.push(maxLines);
+  }
+  const bodyH = rowLines.reduce((sum, lines) => sum + lines * lineH + 1, 0);
+  return {
+    height: titleH + bodyH + 6,
+    cols,
+    size,
+    lineH,
+    titleH,
+    colW,
+    gap,
+    rows: rowLines,
+    wrapped,
+    title: model.holidayLegend?.title || 'US Holidays',
+    bottom: ctx.margin,
+  };
+}
+
+/**
+ * @param {any} ctx
+ * @param {ReturnType<typeof yearlyLegendLayout>} legend
+ * @param {number} x
+ */
+async function drawYearlyHolidayLegend(ctx, legend, x) {
+  let y = ctx.margin + legend.height - legend.titleH + 2;
+  await drawText(ctx, legend.title, {
+    x,
+    y,
+    size: 8,
+    bold: true,
+    color: ctx.colors.holiday,
+    maxWidth: ctx.width - ctx.margin * 2,
+  });
+  y -= 4;
+  for (let row = 0; row < legend.rows.length; row += 1) {
+    const lines = legend.rows[row];
+    y -= lines * legend.lineH;
+    for (let col = 0; col < legend.cols; col += 1) {
+      const index = row * legend.cols + col;
+      const wrapped = legend.wrapped[index];
+      if (!wrapped) continue;
+      const colX = x + col * (legend.colW + legend.gap);
+      for (let line = 0; line < wrapped.length; line += 1) {
+        await drawText(ctx, wrapped[line], {
+          x: colX,
+          y: y + (lines - 1 - line) * legend.lineH,
+          size: legend.size,
+          color: ctx.colors.ink,
+          maxWidth: legend.colW - 2,
+        });
+      }
+    }
+    y -= 1;
   }
 }
 

@@ -140,6 +140,8 @@ a { color: var(--accent); }
   box-shadow: var(--shadow);
   padding: 18px;
   overflow: hidden;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 .sheet.letter.portrait { width: 8.5in; min-height: 11in; }
 .sheet.letter.landscape { width: 11in; min-height: 8.5in; }
@@ -181,8 +183,31 @@ a { color: var(--accent); }
 .quarter-grid { display: grid; gap: 10px; }
 .sheet.landscape .quarter-grid { grid-template-columns: repeat(3, 1fr); }
 .mini-months h3, .quarter-grid h3 { margin: 0 0 4px; font-size: 0.9rem; }
-.mini .month-grid th, .mini .month-grid td { height: 18px; font-size: 0.62rem; padding: 1px; cursor: default; }
+.mini .month-grid th, .mini .month-grid td { height: 18px; font-size: 0.62rem; padding: 1px; cursor: default; overflow: hidden; }
 .mini .month-grid th { white-space: nowrap; }
+.mini .month-grid td.holiday-day { background: #f6e4d4; }
+.mini .month-grid td.holiday-day .day-num { color: var(--holiday); font-weight: 800; }
+
+.yearly-holidays { margin-top: 8px; }
+.yearly-holidays h3 {
+  margin: 0 0 4px;
+  font-size: 0.82rem;
+  color: var(--holiday);
+}
+.yearly-holidays ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 10px;
+}
+.yearly-holidays li {
+  font-size: 0.68rem;
+  line-height: 1.25;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 .week-day, .plan-col, .side-box, .todo-row, .daily-row {
   border: 1px solid var(--line);
@@ -298,6 +323,14 @@ textarea { min-height: 120px; resize: vertical; }
   .field { margin-bottom: 8px; }
 }
 
+@media (max-width: 700px) {
+  .yearly-holidays ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+  .yearly-holidays ul { grid-template-columns: 1fr; }
+}
+
 @media (min-width: 960px) {
   .desk-nav { display: flex; }
   .menu-btn, .mobile-panel { display: none !important; }
@@ -345,6 +378,12 @@ textarea { min-height: 120px; resize: vertical; }
   .month-grid td { height: 0.72in; }
   .mini .month-grid th, .mini .month-grid td { height: 14px; font-size: 8px; padding: 0; }
   .mini-months, .quarter-grid { gap: 6px; }
+  .sheet:has(.yearly-holidays) .mini .month-grid th,
+  .sheet:has(.yearly-holidays) .mini .month-grid td { height: 12px; }
+  .yearly-holidays { margin-top: 4px; }
+  .yearly-holidays h3 { font-size: 10px; margin-bottom: 2px; }
+  .yearly-holidays ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px 8px; }
+  .yearly-holidays li { font-size: 8px; line-height: 1.2; }
   .sheet.portrait .quarter-grid {
     display: grid;
     grid-template-columns: 1fr;
