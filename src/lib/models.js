@@ -56,9 +56,11 @@ export function monthlyModel(settings) {
     week.map((day, index) => {
       if (day == null) return { day: null, weekday: labels[index], holiday: '', note: '', weekend: false };
       const dow = weekday(settings.year, settings.month, day);
-      const holiday = holidaysOn(holidayList, settings.year, settings.month, day)
-        .map((item) => item.name)
-        .join(', ');
+      const holidayNames = [];
+      for (const item of holidaysOn(holidayList, settings.year, settings.month, day)) {
+        if (!holidayNames.includes(item.name)) holidayNames.push(item.name);
+      }
+      const holiday = holidayNames.join(', ');
       return {
         day,
         weekday: WEEKDAYS_SHORT[dow],

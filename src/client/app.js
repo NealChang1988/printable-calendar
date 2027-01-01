@@ -1,4 +1,5 @@
-import { YEAR_MAX, YEAR_MIN, MONTHS } from './lib/dates.js';
+import { MONTHS, yearBounds, yearOptions } from './lib/dates.js';
+import { STATIC_TOOL_DEFAULTS, toolDefaults, yearsFromState } from './lib/defaults.js';
 import {
   checklistModel,
   classScheduleModel,
@@ -20,51 +21,7 @@ import { applyParams, clearState, loadState, saveState, settingsToParams } from 
 import { sendPdf } from './share.js';
 import { fitPreview } from './preview.js';
 
-const DEFAULTS = {
-  monthly: {
-    year: 2027, month: 1, weekStart: 'sunday', holidays: false, paper: 'letter', orientation: 'portrait',
-    style: 'classic', weekendShade: true, notes: {},
-  },
-  yearly: {
-    year: 2027, startMonth: 1, weekStart: 'sunday', holidays: false, paper: 'letter', orientation: 'landscape', style: 'classic',
-  },
-  'weekly-calendar': {
-    startDate: '2027-01-06', weekStart: 'sunday', showTimes: false, weeks: 1, paper: 'letter', orientation: 'portrait', style: 'classic',
-  },
-  'weekly-planner': {
-    startDate: '2027-01-04', weekStart: 'monday', showTodo: true, showGoals: true, showNotes: true, paper: 'letter', orientation: 'landscape', style: 'classic',
-  },
-  'class-schedule': {
-    daysMode: 'weekdays', startTime: '08:00', endTime: '18:00', paper: 'letter', orientation: 'landscape', style: 'classic',
-    classes: [
-      { name: 'Math', day: 'Mon', start: '09:00', end: '10:30', room: '' },
-      { name: 'History', day: 'Wed', start: '13:00', end: '14:00', room: '' },
-    ],
-  },
-  checklist: {
-    title: 'Camping', columns: 2, paper: 'letter', orientation: 'portrait', style: 'classic',
-    itemsText: 'Tent\nSleeping bag\nFlashlight\nWater bottles\nTrail map\nFirst aid kit',
-  },
-  grocery: {
-    grouped: true, paper: 'letter', orientation: 'portrait', style: 'classic',
-    itemsText: 'Produce: Apples\nDairy: Milk\nBread',
-  },
-  habit: {
-    year: 2027, month: 2, habitsText: 'Read\nWalk', paper: 'letter', orientation: 'landscape', style: 'classic',
-  },
-  quarterly: {
-    year: 2027, quarter: 2, weekStart: 'sunday', holidays: false, paper: 'letter', orientation: 'landscape', style: 'classic',
-  },
-  todo: {
-    title: 'To Do', date: '2027-01-04', rows: 20, priority: true, paper: 'letter', orientation: 'portrait', style: 'classic',
-  },
-  'daily-planner': {
-    date: '2027-01-04', startTime: '06:00', endTime: '22:00', interval: 60, showTodo: true, showNotes: true, paper: 'letter', orientation: 'portrait', style: 'classic',
-  },
-  'work-schedule': {
-    employeesText: 'Amy\nBen\nCara', startDate: '2027-01-04', weekStart: 'monday', shifts: {}, paper: 'letter', orientation: 'landscape', style: 'classic',
-  },
-};
+const DEFAULTS = STATIC_TOOL_DEFAULTS;
 
 const URL_KEYS = {
   monthly: ['year', 'month', 'weekStart', 'holidays', 'paper', 'orientation', 'style'],
@@ -84,7 +41,8 @@ const URL_KEYS = {
 export function initTool() {
   const tool = document.body.dataset.tool;
   if (!tool || !DEFAULTS[tool]) return;
-  const defaults = structuredClone(DEFAULTS[tool]);
+  const defaults = toolDefaults(tool);
+  if (!defaults) return;
   let state = applyParams(loadState(tool, defaults), URL_KEYS[tool] || []);
   const sheet = document.querySelector('.sheet');
   const frame = document.querySelector('.preview-frame');
@@ -143,7 +101,7 @@ export function initTool() {
 
   document.getElementById('reset-btn')?.addEventListener('click', () => {
     clearState(tool);
-    state = structuredClone(DEFAULTS[tool]);
+    state = toolDefaults(tool);
     history.replaceState({}, '', location.pathname);
     syncSettings();
     refresh();
@@ -158,7 +116,7 @@ export function initTool() {
   });
 
   document.getElementById('example-btn')?.addEventListener('click', () => {
-    state = { ...state, ...structuredClone(DEFAULTS[tool]) };
+    state = { ...state, ...toolDefaults(tool) };
     syncSettings();
     refresh();
     track('load_example');
@@ -306,7 +264,7 @@ function addPaperControls(root, state, update) {
 }
 
 function addYearMonth(root, state, update, tool) {
-  addChips(root, 'Year', 'year', [2025, 2026, 2027, 2028, 2029, 2030], state, update);
+  addChips(root, 'Year', 'year', yearOptions(new Date(), yearsFromState(state)), state, update);
   if (tool === 'monthly' || tool === 'habit') {
     addChips(root, 'Month', 'month', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], state, update, Object.fromEntries(MONTHS.map((name, i) => [i + 1, name])));
   }
@@ -395,8 +353,9 @@ function addDateField(root, key, state, updateLive) {
   const input = document.createElement('input');
   input.type = 'date';
   input.value = state[key] || '';
-  input.min = `${YEAR_MIN}-01-01`;
-  input.max = `${YEAR_MAX}-12-31`;
+  const bounds = yearBounds(new Date(), yearsFromState(state));
+  input.min = `${bounds.min}-01-01`;
+  input.max = `${bounds.max}-12-31`;
   input.addEventListener('change', () => updateLive({ [key]: input.value }, 'change_setting', { setting_name: key }));
   field.appendChild(input);
   root.appendChild(field);

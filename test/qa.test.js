@@ -86,6 +86,10 @@ test('QA fixes: typing, print, class range, and Unicode PDF', { timeout: 300000 
         orientation: 'landscape',
         size: { width: 792, height: 612 },
         expect: ['April', 'May', 'June'],
+        setup: async (page) => {
+          await page.click('[data-setting="year"][data-value="2027"]');
+          await page.click('[data-setting="quarter"][data-value="2"]');
+        },
       },
       {
         path: '/habit-tracker',
@@ -93,6 +97,10 @@ test('QA fixes: typing, print, class range, and Unicode PDF', { timeout: 300000 
         orientation: 'landscape',
         size: { width: 792, height: 612 },
         expect: ['Habit', '1', '21', '28'],
+        setup: async (page) => {
+          await page.click('[data-setting="year"][data-value="2027"]');
+          await page.click('[data-setting="month"][data-value="2"]');
+        },
       },
       {
         path: '/to-do-list',
@@ -105,6 +113,7 @@ test('QA fixes: typing, print, class range, and Unicode PDF', { timeout: 300000 
 
     for (const item of printCases) {
       await openTool(page, server.url, item.path);
+      if (item.setup) await item.setup(page);
       const pageStyle = await page.$eval('#print-page-style', (el) => el.textContent || '');
       assert.match(pageStyle, new RegExp(`size:\\s*${item.paper}\\s+${item.orientation}`));
       await page.setViewport({
@@ -154,6 +163,8 @@ test('QA fixes: typing, print, class range, and Unicode PDF', { timeout: 300000 
 
     for (const paper of ['letter', 'a4']) {
       await openTool(page, server.url, '/quarterly-calendar');
+      await page.click('[data-setting="year"][data-value="2027"]');
+      await page.click('[data-setting="quarter"][data-value="2"]');
       await page.click(`[data-setting="paper"][data-value="${paper}"]`);
       await page.click('[data-setting="orientation"][data-value="portrait"]');
       const pageStyle = await page.$eval('#print-page-style', (el) => el.textContent || '');
