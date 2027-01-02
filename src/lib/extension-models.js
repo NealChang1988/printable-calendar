@@ -257,8 +257,8 @@ export function seatingChartModel(state, options = {}) {
       errors.push({ field: `tables.${index}.seats`, message: `${table.name || `Table ${index + 1}`} must have 2 to 16 seats.` });
     }
     const assignments = Array.from({ length: Number.isInteger(seats) ? seats : 0 }, (_, seat) => {
-      const guestId = blank ? null : (table.assignments || [])[seat] || null;
-      if (guestId && !guestMap.has(guestId)) return null;
+      const rawId = blank ? null : (table.assignments || [])[seat] || null;
+      const guestId = rawId && guestMap.has(rawId) ? rawId : null;
       if (guestId) seatedIds.add(guestId);
       const guest = guestId ? guestMap.get(guestId) : null;
       return { seat: seat + 1, guestId, name: guest ? guest.name : '' };
@@ -285,6 +285,41 @@ export function seatingChartModel(state, options = {}) {
     orientation: state.orientation === 'portrait' ? 'portrait' : 'landscape',
   };
   return errors.length ? fail('seating-chart', errors, extra) : ok('seating-chart', extra);
+}
+
+export function guestsFromListText(text, previousGuests = []) {
+  const names = String(text || '').split('\n').map((name) => name.trim()).filter(Boolean);
+  const unused = previousGuests.map((guest) => ({ ...guest }));
+  return names.map((name, index) => {
+    const byName = unused.findIndex((guest) => guest.name === name);
+    if (byName >= 0) {
+      const [guest] = unused.splice(byName, 1);
+      return { id: guest.id, name };
+    }
+    const previous = previousGuests[index];
+    if (previous) {
+      const byIndex = unused.findIndex((guest) => guest.id === previous.id);
+      if (byIndex >= 0) {
+        unused.splice(byIndex, 1);
+        return { id: previous.id, name };
+      }
+    }
+    return { id: `g-${Date.now()}-${index}`, name };
+  });
+}
+
+export function reconcileSeatingAssignments(state) {
+  const ids = new Set((state.guests || []).map((guest) => guest.id));
+  return {
+    ...state,
+    tables: (state.tables || []).map((table) => ({
+      ...table,
+      assignments: Array.from({ length: Number(table.seats) || 0 }, (_, index) => {
+        const guestId = (table.assignments || [])[index] || null;
+        return guestId && ids.has(guestId) ? guestId : null;
+      }),
+    })),
+  };
 }
 
 export function deleteSeatingTable(state, tableId) {

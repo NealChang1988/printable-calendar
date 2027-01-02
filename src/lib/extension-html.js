@@ -123,11 +123,15 @@ function tripHtml(model) {
 
 function seatingHtml(model) {
   const tables = (model.tables || []).map((table) => {
-    const seats = (table.assignments || []).map((seat) => `
-      <li class="seat ${table.shape}" data-table="${escapeHtml(table.id)}" data-seat="${seat.seat - 1}">
-        <span class="seat-num">${seat.seat}</span>
-        <span class="seat-name">${escapeHtml(seat.name || 'Empty')}</span>
-      </li>`).join('');
+    const seats = (table.assignments || []).map((seat, index) => {
+      const seatNumber = seat && seat.seat ? seat.seat : index + 1;
+      const seatName = seat && seat.name ? seat.name : '';
+      return `
+      <li class="seat ${table.shape}" data-table="${escapeHtml(table.id)}" data-seat="${seatNumber - 1}">
+        <span class="seat-num">${seatNumber}</span>
+        <span class="seat-name">${escapeHtml(seatName || 'Empty')}</span>
+      </li>`;
+    }).join('');
     return `
       <section class="seat-table ${table.shape}">
         <h3>${escapeHtml(table.name)} · ${table.shape === 'rect' ? 'Rectangular' : 'Round'} · ${table.seats} seats</h3>
@@ -234,6 +238,7 @@ function blockingHtml(model) {
     <h2 class="sheet-title">Time Blocking Planner</h2>
     <p class="sheet-meta">${escapeHtml(model.longDate || model.dateLabel)} · ${escapeHtml(model.dayStart || '')} to ${escapeHtml(model.dayEnd || '')}</p>
     <p class="sheet-meta">Total ${escapeHtml(model.totalLabel || '')} · Focus ${escapeHtml(model.focusLabel || '')}</p>
+    ${model.ok === false && (model.blocks || []).some((block) => block.overlap) ? '<p class="overlap-banner">Two or more time blocks overlap. Change the highlighted start or end times so each block occupies its own minutes.</p>' : ''}
     <div class="table-scroll">
       <table class="plan-table">
         <thead><tr><th>Time</th><th>Block</th><th>Category</th><th>Length</th></tr></thead>

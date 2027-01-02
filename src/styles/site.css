@@ -303,10 +303,17 @@ textarea { min-height: 120px; resize: vertical; }
   flex-wrap: nowrap;
   gap: 8px;
   margin: 8px 0 12px;
-  overflow-x: auto;
   max-width: 100%;
+  overflow-x: auto;
 }
 .tabs a { border: 1px solid var(--line); background: #fff; flex: 0 0 auto; }
+@media (min-width: 960px) {
+  .tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .tabs a { flex: 0 1 auto; }
+}
 
 .tool-search { position: relative; margin-left: auto; }
 .tool-search input { min-height: 44px; width: min(220px, 42vw); }
@@ -353,7 +360,22 @@ textarea { min-height: 120px; resize: vertical; }
 .plan-table { width: 100%; border-collapse: collapse; }
 .plan-table th, .plan-table td { border: 1px solid var(--line); padding: 6px; vertical-align: top; }
 .plan-table th { background: #eee8dc; }
-.row-error { background: #f8e6e6; }
+.row-error { background: #f8d0d0; }
+.plan-table tr.row-error,
+.plan-table tr.row-error td {
+  background: #f4b4b4;
+  border-color: #9b2335;
+  color: #7a1b2b;
+  font-weight: 700;
+}
+.overlap-banner {
+  border: 2px solid #9b2335;
+  background: #f8d0d0;
+  color: #7a1b2b;
+  padding: 8px 10px;
+  margin: 8px 0;
+  font-weight: 700;
+}
 .sheet-meta, .legend-text { color: var(--muted); }
 .teacher-layout { display: grid; gap: 10px; }
 .teacher-todos { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }

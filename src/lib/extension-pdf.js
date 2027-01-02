@@ -53,10 +53,14 @@ function ensure(ctx, needed) {
 
 function safe(text) {
   return String(text || '')
+    .replace(/[\u00B7\u2022\u2027]/g, '|')
     .replace(/[\u2012\u2013\u2014\u2212]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[^\t\n\r\x20-\x7E]/g, '?');
+    .replace(/\u25CB/g, 'o')
+    .replace(/\u2610/g, '[ ]')
+    .replace(/\u2611/g, '[x]')
+    .replace(/[^\t\n\r\x20-\x7E]/g, '');
 }
 
 function wrapText(ctx, text, size, bold, maxWidth) {
@@ -172,7 +176,7 @@ function drawTable(ctx, headers, rows, colWeights) {
 }
 
 async function drawAgenda(ctx, model) {
-  drawTitle(ctx, model.title, `${model.longDate || model.dateLabel} · Start ${model.startTime}${model.location ? ` · ${model.location}` : ''}`);
+  drawTitle(ctx, model.title, `${model.longDate || model.dateLabel} | Start ${model.startTime}${model.location ? ` | ${model.location}` : ''}`);
   drawTable(
     ctx,
     ['Time', 'Topic', 'Owner role', 'Min', 'Decision or notes'],
@@ -182,7 +186,7 @@ async function drawAgenda(ctx, model) {
     [1.3, 2, 1.4, 0.6, 2],
   );
   ensure(ctx, 16);
-  ctx.page.drawText(safe(`Ends ${model.endLabel} · Total ${model.totalMinutes} min`), {
+  ctx.page.drawText(safe(`Ends ${model.endLabel} | Total ${model.totalMinutes} min`), {
     x: ctx.margin, y: ctx.y, size: 10, font: ctx.fontBold, color: ctx.colors.ink,
   });
   ctx.y -= 18;
@@ -233,7 +237,7 @@ async function drawTrip(ctx, model) {
 }
 
 async function drawSeating(ctx, model) {
-  drawTitle(ctx, model.title, `${model.eventType} · ${model.totalGuests} guests · ${model.unseatedCount} unseated`);
+  drawTitle(ctx, model.title, `${model.eventType} | ${model.totalGuests} guests | ${model.unseatedCount} unseated`);
   for (const table of model.tables || []) {
     drawTitle(ctx, `${table.name} (${table.shape === 'rect' ? 'Rectangular' : 'Round'})`, '');
     drawTable(
@@ -254,7 +258,7 @@ async function drawSeating(ctx, model) {
 }
 
 async function drawProject(ctx, model) {
-  drawTitle(ctx, model.title, `${model.rangeLabel} · ${model.progressLabel}`);
+  drawTitle(ctx, model.title, `${model.rangeLabel} | ${model.progressLabel}`);
   if (model.goal) {
     const lines = wrapText(ctx, model.goal, 10, false, ctx.width - ctx.margin * 2);
     for (const line of lines) {
@@ -278,7 +282,7 @@ async function drawProject(ctx, model) {
 async function drawGoal(ctx, model) {
   drawTitle(ctx, 'Goal Planner', '');
   for (const goal of model.goals || []) {
-    drawTitle(ctx, goal.title, `Success: ${goal.success} · Target ${goal.targetLabel} · ${goal.progressLabel}`);
+    drawTitle(ctx, goal.title, `Success: ${goal.success} | Target ${goal.targetLabel} | ${goal.progressLabel}`);
     drawTable(
       ctx,
       ['Done', 'Action step', 'Owner', 'Due date'],
@@ -299,7 +303,7 @@ async function drawJournal(ctx, model) {
   const pages = model.pageCount || 1;
   for (let page = 1; page <= pages; page += 1) {
     if (page > 1) addPage(ctx);
-    drawTitle(ctx, `Bullet Journal · Page ${page}`, `${model.monthLabel} · ${layoutLabel(model.layout)}`);
+    drawTitle(ctx, `Bullet Journal | Page ${page}`, `${model.monthLabel} | ${layoutLabel(model.layout)}`);
     if (model.showKey) {
       const key = (model.symbols || []).map((item) => `${item.mark} ${item.label}`).join('  ');
       ensure(ctx, 14);
@@ -331,7 +335,7 @@ async function drawJournal(ctx, model) {
     } else {
       for (const task of model.tasks || []) {
         ensure(ctx, 14);
-        ctx.page.drawText(safe(`• ${task}`), { x: ctx.margin, y: ctx.y, size: 10, font: ctx.font, color: ctx.colors.ink });
+        ctx.page.drawText(safe(`* ${task}`), { x: ctx.margin, y: ctx.y, size: 10, font: ctx.font, color: ctx.colors.ink });
         ctx.y -= 14;
       }
     }
@@ -370,7 +374,7 @@ function drawJournalGrid(ctx, model) {
 }
 
 async function drawBlocking(ctx, model) {
-  drawTitle(ctx, 'Time Blocking Planner', `${model.longDate} · ${model.dayStart} to ${model.dayEnd} · Total ${model.totalLabel} · Focus ${model.focusLabel}`);
+  drawTitle(ctx, 'Time Blocking Planner', `${model.longDate} | ${model.dayStart} to ${model.dayEnd} | Total ${model.totalLabel} | Focus ${model.focusLabel}`);
   drawTable(
     ctx,
     ['Time', 'Block', 'Category', 'Length'],

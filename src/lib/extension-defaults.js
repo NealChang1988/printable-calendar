@@ -28,6 +28,12 @@ function teacherPeriod(time, code, topic, materials) {
   return { time, code, topic, materials };
 }
 
+function teacherPeriodTime(index) {
+  if (index < 4) return `${8 + index}:00 AM`;
+  if (index === 4) return '1:00 PM';
+  return `${index - 3}:00 PM`;
+}
+
 function tripActivity(time, activity, location, notes = '') {
   return { time, activity, location, notes };
 }
@@ -180,7 +186,7 @@ function defaultTeacherDays(includeWeekend, periodsPerDay) {
   return labels.map((label) => ({
     label,
     periods: Array.from({ length: periodsPerDay }, (_, index) => teacherPeriod(
-      `${8 + index}:00 AM`,
+      teacherPeriodTime(index),
       `Period ${index + 1}`,
       topics[index] || `Lesson ${index + 1}`,
       index === 0 ? 'Worksheet packet' : 'Notebook',

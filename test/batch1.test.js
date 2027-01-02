@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { extname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { inflateSync } from 'node:zlib';
+import puppeteer from 'puppeteer-core';
 import * as PDFLib from 'pdf-lib';
 import { TOOL_GROUPS, TOOL_PAGES, STATIC_PAGES } from '../src/content/tools.js';
 import { EXTENSION_PAGES, wordCount } from '../src/content/extension-pages.js';
@@ -10,12 +15,15 @@ import { extensionDefaults } from '../src/lib/extension-defaults.js';
 import {
   buildExtensionModel,
   deleteSeatingTable,
+  guestsFromListText,
   journalMonthRows,
   meetingAgendaModel,
+  reconcileSeatingAssignments,
   seatingChartCsv,
   seatingChartModel,
   timeBlockingModel,
 } from '../src/lib/extension-models.js';
+import { renderExtensionSheetHtml } from '../src/lib/extension-html.js';
 import { buildExtensionPdf } from '../src/lib/extension-pdf.js';
 import { loadState, saveState, clearState } from '../src/client/storage.js';
 
@@ -255,6 +263,139 @@ test('invalid input disables a successful model', () => {
   assert.match(model.errors.map((error) => error.message).join(' '), /within the project dates/);
 });
 
+test('seating chart guest removal updates preview without null-seat errors', () => {
+  const state = extensionDefaults('seating-chart');
+  const remaining = state.guests.filter((guest) => guest.name !== 'Guest 01' && guest.name !== 'Guest 02');
+  const next = reconcileSeatingAssignments({
+    ...state,
+    guests: guestsFromListText(remaining.map((guest) => guest.name).join('\n'), state.guests),
+  });
+  const model = seatingChartModel(next);
+  assert.equal(model.ok, true);
+  assert.equal(model.totalGuests, 18);
+  assert.equal(model.tables.every((table) => table.assignments.every((seat) => seat && typeof seat.seat === 'number')), true);
+  const html = renderExtensionSheetHtml(model, next);
+  assert.match(html, /18 guests/);
+  assert.doesNotMatch(html, /Guest 01/);
+  assert.doesNotMatch(html, /null/);
+});
+
+test('teacher planner default periods never use 12:00 AM', () => {
+  const state = extensionDefaults('teacher-planner');
+  const times = state.days.flatMap((day) => day.periods.map((period) => period.time));
+  assert.equal(times.includes('12:00 AM'), false);
+  assert.equal(state.days[0].periods[4].time, '1:00 PM');
+});
+
+test('generated PDFs across all 8 pages contain zero question-mark separator artifacts', async () => {
+  for (const tool of ['meeting-agenda', 'teacher-planner', 'trip-itinerary', 'seating-chart', 'project-planner', 'goal-planner', 'bullet-journal', 'time-blocking']) {
+    const state = extensionDefaults(tool);
+    const model = buildExtensionModel(tool, state);
+    assert.equal(model.ok, true, `${tool} default model should be valid`);
+    const bytes = await buildExtensionPdf(PDFLib, model, { paper: state.paper, orientation: state.orientation });
+    const text = extractPdfText(bytes).split('þÿ')[0];
+    const sourceQuestions = (JSON.stringify(model).match(/\?/g) || []).length;
+    const pdfQuestions = (text.match(/\?/g) || []).length;
+    assert.equal(text.includes('·'), false, `${tool} PDF still has a middle dot`);
+    assert.ok(pdfQuestions <= sourceQuestions, `${tool} PDF has unexpected ? artifacts: ${text}`);
+    assert.doesNotMatch(text, / \? /);
+  }
+});
+
+test('successive field edits, seating typing, overlap preview, and 1280px tabs', { timeout: 180000 }, async () => {
+  await ensureDist();
+  const server = await serveDist();
+  const browser = await puppeteer.launch({
+    executablePath: resolveChrome(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+
+    await page.goto(`${server.url}/meeting-agenda-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    await setLabeledValue(page, 'Meeting title', 'Changed meeting title');
+    await setLabeledValue(page, 'Location', 'Room 12');
+    assert.equal(await labeledValue(page, 'Meeting title'), 'Changed meeting title');
+    assert.equal(await labeledValue(page, 'Location'), 'Room 12');
+    assert.match(await page.$eval('.sheet', (el) => el.textContent || ''), /Changed meeting title/);
+    assert.match(await page.$eval('.sheet', (el) => el.textContent || ''), /Room 12/);
+
+    await page.goto(`${server.url}/seating-chart-maker`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    const guestBox = await page.$('.settings textarea');
+    assert.ok(guestBox);
+    await guestBox.click();
+    await page.keyboard.down('Control');
+    await page.keyboard.press('KeyA');
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('Milk', { delay: 10 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Eggs', { delay: 10 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Bread', { delay: 10 });
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA');
+    assert.equal(await page.$eval('.settings textarea', (el) => el.value), 'Milk\nEggs\nBread');
+    assert.match(await page.$eval('.sheet', (el) => el.textContent || ''), /3 guests/);
+    assert.match(await page.$eval('.sheet', (el) => el.textContent || ''), /Milk/);
+
+    await page.goto(`${server.url}/time-blocking-planner`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    await setLabeledValue(page, 'End', '11:00 AM', 0);
+    const overlap = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.sheet tr.row-error')];
+      const focus = document.querySelector('.sheet tr.cat-focus:not(.row-error)');
+      const frame = document.querySelector('.preview-frame');
+      const first = rows[0];
+      const firstStyle = first ? getComputedStyle(first.querySelector('td') || first) : null;
+      const focusStyle = focus ? getComputedStyle(focus.querySelector('td') || focus) : null;
+      return {
+        rowCount: rows.length,
+        frameHeight: frame?.getBoundingClientRect().height || 0,
+        sheetText: document.querySelector('.sheet')?.textContent || '',
+        errorBg: firstStyle?.backgroundColor || '',
+        focusBg: focusStyle?.backgroundColor || '',
+        pdfDisabled: document.getElementById('pdf-btn')?.disabled || false,
+        printDisabled: document.getElementById('print-btn')?.disabled || false,
+        copyDisabled: document.getElementById('copy-result-btn')?.disabled || false,
+      };
+    });
+    assert.ok(overlap.rowCount >= 2, JSON.stringify(overlap));
+    assert.ok(overlap.frameHeight > 80, `preview collapsed to ${overlap.frameHeight}`);
+    assert.match(overlap.sheetText, /overlap/i);
+    assert.notEqual(overlap.errorBg, overlap.focusBg);
+    assert.equal(overlap.pdfDisabled, true);
+    assert.equal(overlap.printDisabled, true);
+    assert.equal(overlap.copyDisabled, true);
+
+    await page.goto(`${server.url}/teacher-planner`, { waitUntil: 'networkidle0' });
+    const tabs = await page.evaluate(() => {
+      const nav = document.querySelector('.tabs');
+      const links = [...(nav?.querySelectorAll('a') || [])];
+      const navBox = nav?.getBoundingClientRect();
+      return {
+        clipped: links.some((link) => {
+          const box = link.getBoundingClientRect();
+          return box.right > (navBox?.right || 0) + 1 || box.right > 1280;
+        }),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    assert.equal(tabs.clipped, false, JSON.stringify(tabs));
+    assert.ok(tabs.overflow <= 1, `horizontal overflow ${tabs.overflow}`);
+    assert.doesNotMatch(await page.$eval('.sheet', (el) => el.textContent || ''), /12:00 AM/);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('localStorage persistence and reset defaults', () => {
   installMemoryStorage();
   const defaults = extensionDefaults('goal-planner');
@@ -309,4 +450,96 @@ async function exists(path) {
   } catch {
     return false;
   }
+}
+
+async function setLabeledValue(page, label, value, occurrence = 0) {
+  await page.evaluate((fieldLabel, nextValue, index) => {
+    const labels = [...document.querySelectorAll('.settings label')].filter((node) => (node.textContent || '').includes(fieldLabel));
+    const input = labels[index]?.querySelector('input, textarea');
+    if (!(input instanceof HTMLInputElement) && !(input instanceof HTMLTextAreaElement)) {
+      throw new Error(`Missing field ${fieldLabel}`);
+    }
+    input.focus();
+    input.value = nextValue;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, label, value, occurrence);
+}
+
+async function labeledValue(page, label) {
+  return page.evaluate((fieldLabel) => {
+    const labels = [...document.querySelectorAll('.settings label')].filter((node) => (node.textContent || '').includes(fieldLabel));
+    const input = labels[0]?.querySelector('input, textarea');
+    return input && 'value' in input ? input.value : '';
+  }, label);
+}
+
+function extractPdfText(bytes) {
+  const raw = Buffer.from(bytes).toString('latin1');
+  let decoded = '';
+  const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  let match;
+  while ((match = streamRe.exec(raw))) {
+    const chunk = Buffer.from(match[1], 'latin1');
+    try {
+      decoded += inflateSync(chunk).toString('latin1');
+    } catch {
+      decoded += match[1];
+    }
+  }
+  const parts = [];
+  for (const hex of decoded.matchAll(/<([0-9A-Fa-f]+)>/g)) {
+    parts.push(Buffer.from(hex[1], 'hex').toString('latin1'));
+  }
+  for (const literal of decoded.matchAll(/\((?:\\.|[^\\)])*\)/g)) {
+    parts.push(literal[0].slice(1, -1));
+  }
+  return parts.join('\n');
+}
+
+function resolveChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const candidates = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/local/bin/google-chrome'];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  for (const name of ['google-chrome', 'chromium', 'chromium-browser', 'google-chrome-stable']) {
+    try {
+      const found = execSync(`command -v ${name}`, { encoding: 'utf8' }).trim();
+      if (found) return found;
+    } catch {
+      // Keep looking.
+    }
+  }
+  throw new Error('Chrome executable not found. Set CHROME_PATH.');
+}
+
+async function serveDist() {
+  const types = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+  };
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    let file = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    try {
+      const info = await stat(file);
+      if (info.isDirectory()) file = join(file, 'index.html');
+    } catch {
+      file = join(dist, url.pathname.replace(/^\//, ''), 'index.html');
+    }
+    const body = await readFile(file);
+    res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream');
+    res.end(body);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => server.close(),
+  };
 }

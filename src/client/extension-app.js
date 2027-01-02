@@ -1,5 +1,5 @@
 import { track } from './analytics.js';
-import { fitPreview } from './preview.js';
+import { bindPreviewObserver, fitPreview } from './preview.js';
 import { extensionDefaults, blankExtensionState, defaultTeacherDays, EXTENSION_TOOLS } from './lib/extension-defaults.js';
 import { addIsoDays } from './lib/us-format.js';
 import {
@@ -7,6 +7,8 @@ import {
   autoAssignUnseated,
   buildExtensionModel,
   deleteSeatingTable,
+  guestsFromListText,
+  reconcileSeatingAssignments,
   seatingChartCsv,
 } from './lib/extension-models.js';
 import { renderExtensionSheetHtml } from './lib/extension-html.js';
@@ -59,12 +61,19 @@ export function initExtensionTool() {
     const sheet = sheetHost.querySelector('.sheet');
     if (sheet instanceof HTMLElement) {
       sheet.className = `sheet ${state.paper} ${state.orientation} extension-sheet`;
-      bindSheet(tool, state, (next) => {
+      bindSheet(tool, () => state, (next) => {
         state = next;
         persist();
         refresh();
       });
       fitPreview(frame, sheet);
+      bindPreviewObserver(frame);
+    }
+    if (tool === 'seating-chart') {
+      const summary = document.getElementById('unseated-summary');
+      if (summary) {
+        summary.textContent = `Unseated: ${model.unseatedCount} (total ${model.totalGuests} minus seated ${model.seatedCount})`;
+      }
     }
     renderErrors(model);
     setExportEnabled(Boolean(model.ok) && !blankPrint ? true : Boolean(model.ok));
@@ -146,6 +155,9 @@ export function initExtensionTool() {
 }
 
 function normalizeState(tool, state) {
+  if (tool === 'seating-chart') {
+    return reconcileSeatingAssignments(state);
+  }
   if (tool === 'teacher-planner') {
     const periods = Number.isInteger(Number(state.periodsPerDay)) ? Number(state.periodsPerDay) : 5;
     const daysNeeded = state.includeWeekend ? 7 : 5;
@@ -249,17 +261,16 @@ function buildSettings(tool, root, getState, apply) {
   errors.hidden = true;
   root.appendChild(errors);
 
-  const state = getState();
-  if (tool === 'meeting-agenda') agendaSettings(root, state, apply);
-  if (tool === 'teacher-planner') teacherSettings(root, state, apply);
-  if (tool === 'trip-itinerary') tripSettings(root, state, apply);
-  if (tool === 'seating-chart') seatingSettings(root, state, apply);
-  if (tool === 'project-planner') projectSettings(root, state, apply);
-  if (tool === 'goal-planner') goalSettings(root, state, apply);
-  if (tool === 'bullet-journal') journalSettings(root, state, apply);
-  if (tool === 'time-blocking') blockingSettings(root, state, apply);
+  if (tool === 'meeting-agenda') agendaSettings(root, getState, apply);
+  if (tool === 'teacher-planner') teacherSettings(root, getState, apply);
+  if (tool === 'trip-itinerary') tripSettings(root, getState, apply);
+  if (tool === 'seating-chart') seatingSettings(root, getState, apply);
+  if (tool === 'project-planner') projectSettings(root, getState, apply);
+  if (tool === 'goal-planner') goalSettings(root, getState, apply);
+  if (tool === 'bullet-journal') journalSettings(root, getState, apply);
+  if (tool === 'time-blocking') blockingSettings(root, getState, apply);
 
-  addPaper(root, state, apply);
+  addPaper(root, getState, apply);
   const status = document.createElement('p');
   status.id = 'save-note-status';
   status.className = 'hint';
@@ -267,36 +278,41 @@ function buildSettings(tool, root, getState, apply) {
   root.appendChild(status);
 }
 
-function agendaSettings(root, state, apply) {
-  addText(root, 'Meeting title', state.title, (value) => apply({ ...state, title: value }));
-  addDate(root, 'Date', state.date, (value) => apply({ ...state, date: value }));
-  addText(root, 'Start time', state.startTime, (value) => apply({ ...state, startTime: value }));
-  addText(root, 'Location', state.location, (value) => apply({ ...state, location: value }));
+function agendaSettings(root, getState, apply) {
+  const state = getState();
+  addText(root, 'Meeting title', state.title, (value) => apply({ ...getState(), title: value }));
+  addDate(root, 'Date', state.date, (value) => apply({ ...getState(), date: value }));
+  addText(root, 'Start time', state.startTime, (value) => apply({ ...getState(), startTime: value }));
+  addText(root, 'Location', state.location, (value) => apply({ ...getState(), location: value }));
   state.rows.forEach((row, index) => {
     const wrap = section(root, `Row ${index + 1}`);
-    addText(wrap, 'Topic', row.topic, (value) => updateRow(state, apply, index, { topic: value }));
-    addText(wrap, 'Owner role', row.owner, (value) => updateRow(state, apply, index, { owner: value }));
-    addText(wrap, 'Minutes', String(row.minutes), (value) => updateRow(state, apply, index, { minutes: value }));
-    addText(wrap, 'Decision or notes', row.notes, (value) => updateRow(state, apply, index, { notes: value }));
-    addButton(wrap, 'Up', () => moveRow(state, apply, index, -1));
-    addButton(wrap, 'Down', () => moveRow(state, apply, index, 1));
+    addText(wrap, 'Topic', row.topic, (value) => updateRow(getState, apply, index, { topic: value }));
+    addText(wrap, 'Owner role', row.owner, (value) => updateRow(getState, apply, index, { owner: value }));
+    addText(wrap, 'Minutes', String(row.minutes), (value) => updateRow(getState, apply, index, { minutes: value }));
+    addText(wrap, 'Decision or notes', row.notes, (value) => updateRow(getState, apply, index, { notes: value }));
+    addButton(wrap, 'Up', () => moveRow(getState, apply, index, -1));
+    addButton(wrap, 'Down', () => moveRow(getState, apply, index, 1));
   });
   addButton(root, 'Add row', () => {
-    if (state.rows.length >= 20) return;
-    apply({ ...state, rows: [...state.rows, { topic: '', owner: '', minutes: 10, notes: '' }] }, true);
+    const current = getState();
+    if (current.rows.length >= 20) return;
+    apply({ ...current, rows: [...current.rows, { topic: '', owner: '', minutes: 10, notes: '' }] }, true);
   });
   addButton(root, 'Insert Break', () => {
-    if (state.rows.length >= 20) return;
-    apply({ ...state, rows: [...state.rows, { topic: 'Break', owner: '', minutes: 5, notes: '' }] }, true);
+    const current = getState();
+    if (current.rows.length >= 20) return;
+    apply({ ...current, rows: [...current.rows, { topic: 'Break', owner: '', minutes: 5, notes: '' }] }, true);
   });
 }
 
-function updateRow(state, apply, index, patch) {
+function updateRow(getState, apply, index, patch) {
+  const state = getState();
   const rows = state.rows.map((row, i) => (i === index ? { ...row, ...patch } : row));
   apply({ ...state, rows });
 }
 
-function moveRow(state, apply, index, delta) {
+function moveRow(getState, apply, index, delta) {
+  const state = getState();
   const next = index + delta;
   if (next < 0 || next >= state.rows.length) return;
   const rows = [...state.rows];
@@ -305,27 +321,30 @@ function moveRow(state, apply, index, delta) {
   apply({ ...state, rows }, true);
 }
 
-function teacherSettings(root, state, apply) {
-  addDate(root, 'Week start (Monday)', state.weekStart, (value) => apply({ ...state, weekStart: value }, true));
+function teacherSettings(root, getState, apply) {
+  const state = getState();
+  addDate(root, 'Week start (Monday)', state.weekStart, (value) => apply({ ...getState(), weekStart: value }, true));
   addToggle(root, 'Include weekend', state.includeWeekend, (value) => {
-    apply({ ...state, includeWeekend: value, days: defaultTeacherDays(value, state.periodsPerDay) }, true);
+    const current = getState();
+    apply({ ...current, includeWeekend: value, days: defaultTeacherDays(value, current.periodsPerDay) }, true);
   });
   addText(root, 'Periods per day (1-10)', String(state.periodsPerDay), (value) => {
+    const current = getState();
     const periods = Number(value);
-    apply({ ...state, periodsPerDay: periods, days: defaultTeacherDays(state.includeWeekend, Number.isInteger(periods) ? periods : state.periodsPerDay) }, true);
+    apply({ ...current, periodsPerDay: periods, days: defaultTeacherDays(current.includeWeekend, Number.isInteger(periods) ? periods : current.periodsPerDay) }, true);
   });
   state.days.forEach((day, dIndex) => {
     const wrap = section(root, day.label);
     day.periods.forEach((period, pIndex) => {
       addText(wrap, `${period.code} topic`, period.topic, (value) => {
-        const days = structuredClone(state.days);
+        const days = structuredClone(getState().days);
         days[dIndex].periods[pIndex].topic = value;
-        apply({ ...state, days });
+        apply({ ...getState(), days });
       });
     });
   });
   addArea(root, 'Teacher to-do, one item per line', (state.todos || []).join('\n'), (value) => {
-    apply({ ...state, todos: value.split('\n') });
+    apply({ ...getState(), todos: value.split('\n') });
   });
   const warn = document.createElement('p');
   warn.className = 'inline-warn';
@@ -334,170 +353,186 @@ function teacherSettings(root, state, apply) {
   root.appendChild(warn);
 }
 
-function tripSettings(root, state, apply) {
-  addText(root, 'Trip name', state.tripName, (value) => apply({ ...state, tripName: value }));
-  addText(root, 'Destination', state.destination, (value) => apply({ ...state, destination: value }));
-  addDate(root, 'Start date', state.startDate, (value) => apply({ ...state, startDate: value }, true));
-  addText(root, 'Days (1-14)', String(state.dayCount), (value) => apply({ ...state, dayCount: Number(value) }, true));
-  addText(root, 'Activities per day (1-12)', String(state.activitiesPerDay), (value) => apply({ ...state, activitiesPerDay: Number(value) }, true));
+function tripSettings(root, getState, apply) {
+  const state = getState();
+  addText(root, 'Trip name', state.tripName, (value) => apply({ ...getState(), tripName: value }));
+  addText(root, 'Destination', state.destination, (value) => apply({ ...getState(), destination: value }));
+  addDate(root, 'Start date', state.startDate, (value) => apply({ ...getState(), startDate: value }, true));
+  addText(root, 'Days (1-14)', String(state.dayCount), (value) => apply({ ...getState(), dayCount: Number(value) }, true));
+  addText(root, 'Activities per day (1-12)', String(state.activitiesPerDay), (value) => apply({ ...getState(), activitiesPerDay: Number(value) }, true));
   state.days.forEach((day, dIndex) => {
     const wrap = section(root, `Day ${dIndex + 1} lodging`);
     addText(wrap, 'Lodging name', day.lodging, (value) => {
-      const days = structuredClone(state.days);
+      const days = structuredClone(getState().days);
       days[dIndex].lodging = value;
-      apply({ ...state, days });
+      apply({ ...getState(), days });
     });
     day.activities.forEach((activity, aIndex) => {
       addText(wrap, `Activity ${aIndex + 1} time`, activity.time, (value) => {
-        const days = structuredClone(state.days);
+        const days = structuredClone(getState().days);
         days[dIndex].activities[aIndex].time = value;
-        apply({ ...state, days });
+        apply({ ...getState(), days });
       });
       addText(wrap, `Activity ${aIndex + 1}`, activity.activity, (value) => {
-        const days = structuredClone(state.days);
+        const days = structuredClone(getState().days);
         days[dIndex].activities[aIndex].activity = value;
-        apply({ ...state, days });
+        apply({ ...getState(), days });
       });
     });
   });
 }
 
-function seatingSettings(root, state, apply) {
-  addSelect(root, 'Event type', state.eventType, ['Wedding', 'Banquet', 'Meeting'], (value) => apply({ ...state, eventType: value }));
-  addText(root, 'Event name', state.eventName, (value) => apply({ ...state, eventName: value }));
+function seatingSettings(root, getState, apply) {
+  const state = getState();
+  addSelect(root, 'Event type', state.eventType, ['Wedding', 'Banquet', 'Meeting'], (value) => apply({ ...getState(), eventType: value }));
+  addText(root, 'Event name', state.eventName, (value) => apply({ ...getState(), eventName: value }));
   addArea(root, 'Guest names, one per line', state.guests.map((guest) => guest.name).join('\n'), (value) => {
-    const guests = value.split('\n').map((name) => name.trim()).filter(Boolean).map((name, index) => ({
-      id: state.guests[index]?.id || `g${Date.now()}-${index}`,
-      name,
-    }));
-    apply({ ...state, guests }, true);
+    const current = getState();
+    const guests = guestsFromListText(value, current.guests);
+    apply(reconcileSeatingAssignments({ ...current, guests }));
   });
-  addToggle(root, 'Save on this device', state.saveOnDevice, (value) => apply({ ...state, saveOnDevice: value }, true));
-  addButton(root, 'Auto-assign unseated guests', () => apply(autoAssignUnseated(state), true));
+  addToggle(root, 'Save on this device', state.saveOnDevice, (value) => apply({ ...getState(), saveOnDevice: value }, true));
+  addButton(root, 'Auto-assign unseated guests', () => apply(autoAssignUnseated(getState()), true));
   addButton(root, 'Add table', () => {
-    if (state.tables.length >= 40) return;
+    const current = getState();
+    if (current.tables.length >= 40) return;
     const seats = 8;
     apply({
-      ...state,
-      tables: [...state.tables, { id: `t${Date.now()}`, name: `Table ${state.tables.length + 1}`, shape: 'round', seats, assignments: Array(seats).fill(null) }],
+      ...current,
+      tables: [...current.tables, { id: `t${Date.now()}`, name: `Table ${current.tables.length + 1}`, shape: 'round', seats, assignments: Array(seats).fill(null) }],
     }, true);
   });
   state.tables.forEach((table, index) => {
     const wrap = section(root, table.name);
     addSelect(wrap, 'Shape', table.shape, ['round', 'rect'], (value) => {
-      const tables = structuredClone(state.tables);
+      const tables = structuredClone(getState().tables);
       tables[index].shape = value;
-      apply({ ...state, tables }, true);
+      apply({ ...getState(), tables }, true);
     });
     addText(wrap, 'Seats (2-16)', String(table.seats), (value) => {
+      const current = getState();
       const seats = Number(value);
-      const tables = structuredClone(state.tables);
+      const tables = structuredClone(current.tables);
       tables[index].seats = seats;
-      tables[index].assignments = Array.from({ length: Number.isInteger(seats) ? seats : table.seats }, (_, i) => table.assignments[i] || null);
-      apply({ ...state, tables }, true);
+      tables[index].assignments = Array.from({ length: Number.isInteger(seats) ? seats : table.seats }, (_, i) => current.tables[index].assignments[i] || null);
+      apply({ ...current, tables }, true);
     });
-    addButton(wrap, 'Delete table', () => apply(deleteSeatingTable(state, table.id), true));
+    addButton(wrap, 'Delete table', () => apply(deleteSeatingTable(getState(), table.id), true));
   });
   const unseated = document.createElement('p');
+  unseated.id = 'unseated-summary';
   const model = buildExtensionModel('seating-chart', state);
   unseated.textContent = `Unseated: ${model.unseatedCount} (total ${model.totalGuests} minus seated ${model.seatedCount})`;
   root.appendChild(unseated);
 }
 
-function projectSettings(root, state, apply) {
-  addText(root, 'Project name', state.projectName, (value) => apply({ ...state, projectName: value }));
-  addText(root, 'Goal', state.goal, (value) => apply({ ...state, goal: value }));
-  addDate(root, 'Start date', state.startDate, (value) => apply({ ...state, startDate: value }));
-  addDate(root, 'End date', state.endDate, (value) => apply({ ...state, endDate: value }));
-  addSelect(root, 'Sort by', state.sortBy, ['due', 'priority'], (value) => apply({ ...state, sortBy: value }));
+function projectSettings(root, getState, apply) {
+  const state = getState();
+  addText(root, 'Project name', state.projectName, (value) => apply({ ...getState(), projectName: value }));
+  addText(root, 'Goal', state.goal, (value) => apply({ ...getState(), goal: value }));
+  addDate(root, 'Start date', state.startDate, (value) => apply({ ...getState(), startDate: value }));
+  addDate(root, 'End date', state.endDate, (value) => apply({ ...getState(), endDate: value }));
+  addSelect(root, 'Sort by', state.sortBy, ['due', 'priority'], (value) => apply({ ...getState(), sortBy: value }));
   state.tasks.forEach((task, index) => {
     const wrap = section(root, `Task ${index + 1}`);
-    addText(wrap, 'Task', task.task, (value) => updateTask(state, apply, index, { task: value }));
-    addText(wrap, 'Owner role', task.owner, (value) => updateTask(state, apply, index, { owner: value }));
-    addDate(wrap, 'Start date', task.start, (value) => updateTask(state, apply, index, { start: value }));
-    addDate(wrap, 'Due date', task.due, (value) => updateTask(state, apply, index, { due: value }));
-    addSelect(wrap, 'Status', task.status, ['Not started', 'In progress', 'Done'], (value) => updateTask(state, apply, index, { status: value }));
-    addText(wrap, 'Notes', task.notes, (value) => updateTask(state, apply, index, { notes: value }));
+    addText(wrap, 'Task', task.task, (value) => updateTask(getState, apply, index, { task: value }));
+    addText(wrap, 'Owner role', task.owner, (value) => updateTask(getState, apply, index, { owner: value }));
+    addDate(wrap, 'Start date', task.start, (value) => updateTask(getState, apply, index, { start: value }));
+    addDate(wrap, 'Due date', task.due, (value) => updateTask(getState, apply, index, { due: value }));
+    addSelect(wrap, 'Status', task.status, ['Not started', 'In progress', 'Done'], (value) => updateTask(getState, apply, index, { status: value }));
+    addText(wrap, 'Notes', task.notes, (value) => updateTask(getState, apply, index, { notes: value }));
   });
   addButton(root, 'Add task', () => {
-    if (state.tasks.length >= 40) return;
+    const current = getState();
+    if (current.tasks.length >= 40) return;
     apply({
-      ...state,
-      tasks: [...state.tasks, { task: '', owner: '', start: state.startDate, due: state.endDate, priority: 'Medium', status: 'Not started', notes: '', phase: 'Preparation' }],
+      ...current,
+      tasks: [...current.tasks, { task: '', owner: '', start: current.startDate, due: current.endDate, priority: 'Medium', status: 'Not started', notes: '', phase: 'Preparation' }],
     }, true);
   });
 }
 
-function updateTask(state, apply, index, patch) {
+function updateTask(getState, apply, index, patch) {
+  const state = getState();
   apply({ ...state, tasks: state.tasks.map((task, i) => (i === index ? { ...task, ...patch } : task)) });
 }
 
-function goalSettings(root, state, apply) {
+function goalSettings(root, getState, apply) {
+  const state = getState();
   state.goals.forEach((goal, gIndex) => {
     const wrap = section(root, `Goal ${gIndex + 1}`);
-    addText(wrap, 'Goal', goal.title, (value) => updateGoal(state, apply, gIndex, { title: value }));
-    addText(wrap, 'Success criteria', goal.success, (value) => updateGoal(state, apply, gIndex, { success: value }));
-    addDate(wrap, 'Target date', goal.targetDate, (value) => updateGoal(state, apply, gIndex, { targetDate: value }));
+    addText(wrap, 'Goal', goal.title, (value) => updateGoal(getState, apply, gIndex, { title: value }));
+    addText(wrap, 'Success criteria', goal.success, (value) => updateGoal(getState, apply, gIndex, { success: value }));
+    addDate(wrap, 'Target date', goal.targetDate, (value) => updateGoal(getState, apply, gIndex, { targetDate: value }));
     goal.steps.forEach((step, sIndex) => {
-      addText(wrap, `Step ${sIndex + 1}`, step.text, (value) => updateStep(state, apply, gIndex, sIndex, { text: value }));
-      addToggle(wrap, `Step ${sIndex + 1} done`, step.done, (value) => updateStep(state, apply, gIndex, sIndex, { done: value }));
+      addText(wrap, `Step ${sIndex + 1}`, step.text, (value) => updateStep(getState, apply, gIndex, sIndex, { text: value }));
+      addToggle(wrap, `Step ${sIndex + 1} done`, step.done, (value) => updateStep(getState, apply, gIndex, sIndex, { done: value }));
     });
   });
   addButton(root, 'Add goal', () => {
-    if (state.goals.length >= 3) return;
+    const current = getState();
+    if (current.goals.length >= 3) return;
     apply({
-      ...state,
-      goals: [...state.goals, { title: '', success: '', targetDate: '2027-03-31', steps: [{ text: '', owner: '', due: '', done: false }] }],
+      ...current,
+      goals: [...current.goals, { title: '', success: '', targetDate: '2027-03-31', steps: [{ text: '', owner: '', due: '', done: false }] }],
     }, true);
   });
-  addArea(root, 'Weekly review', state.weeklyReview, (value) => apply({ ...state, weeklyReview: value }));
+  addArea(root, 'Weekly review', state.weeklyReview, (value) => apply({ ...getState(), weeklyReview: value }));
 }
 
-function updateGoal(state, apply, index, patch) {
+function updateGoal(getState, apply, index, patch) {
+  const state = getState();
   apply({ ...state, goals: state.goals.map((goal, i) => (i === index ? { ...goal, ...patch } : goal)) });
 }
 
-function updateStep(state, apply, gIndex, sIndex, patch) {
-  const goals = structuredClone(state.goals);
+function updateStep(getState, apply, gIndex, sIndex, patch) {
+  const goals = structuredClone(getState().goals);
   goals[gIndex].steps[sIndex] = { ...goals[gIndex].steps[sIndex], ...patch };
-  apply({ ...state, goals });
+  apply({ ...getState(), goals });
 }
 
-function journalSettings(root, state, apply) {
+function journalSettings(root, getState, apply) {
+  const state = getState();
   addSelect(root, 'Layout', state.layout, ['daily', 'monthly', 'weekly', 'index'], (value) => {
-    apply({ ...state, layout: value, orientation: value === 'weekly' ? 'landscape' : state.orientation }, true);
+    const current = getState();
+    apply({ ...current, layout: value, orientation: value === 'weekly' ? 'landscape' : current.orientation }, true);
   });
-  addText(root, 'Month (MM/YYYY)', state.month, (value) => apply({ ...state, month: value }));
-  addSelect(root, 'Week start', state.weekStart, ['sunday', 'monday'], (value) => apply({ ...state, weekStart: value }));
-  addSelect(root, 'Grid', state.grid, ['dot5mm', 'dot025', 'square', 'blank'], (value) => apply({ ...state, grid: value }));
-  addToggle(root, 'Show key', state.showKey, (value) => apply({ ...state, showKey: value }));
-  addText(root, 'Pages (1-20)', String(state.pageCount), (value) => apply({ ...state, pageCount: Number(value) }));
-  addArea(root, 'Optional prefilled tasks', state.tasksText, (value) => apply({ ...state, tasksText: value }));
+  addText(root, 'Month (MM/YYYY)', state.month, (value) => apply({ ...getState(), month: value }));
+  addSelect(root, 'Week start', state.weekStart, ['sunday', 'monday'], (value) => apply({ ...getState(), weekStart: value }));
+  addSelect(root, 'Grid', state.grid, ['dot5mm', 'dot025', 'square', 'blank'], (value) => apply({ ...getState(), grid: value }));
+  addToggle(root, 'Show key', state.showKey, (value) => apply({ ...getState(), showKey: value }));
+  addText(root, 'Pages (1-20)', String(state.pageCount), (value) => apply({ ...getState(), pageCount: Number(value) }));
+  addArea(root, 'Optional prefilled tasks', state.tasksText, (value) => apply({ ...getState(), tasksText: value }));
 }
 
-function blockingSettings(root, state, apply) {
-  addDate(root, 'Date', state.date, (value) => apply({ ...state, date: value }));
-  addText(root, 'Day start', state.dayStart, (value) => apply({ ...state, dayStart: value }));
-  addText(root, 'Day end', state.dayEnd, (value) => apply({ ...state, dayEnd: value }));
-  addSelect(root, 'Slot increment', String(state.increment), ['15', '30', '60'], (value) => apply({ ...state, increment: Number(value) }));
+function blockingSettings(root, getState, apply) {
+  const state = getState();
+  addDate(root, 'Date', state.date, (value) => apply({ ...getState(), date: value }));
+  addText(root, 'Day start', state.dayStart, (value) => apply({ ...getState(), dayStart: value }));
+  addText(root, 'Day end', state.dayEnd, (value) => apply({ ...getState(), dayEnd: value }));
+  addSelect(root, 'Slot increment', String(state.increment), ['15', '30', '60'], (value) => apply({ ...getState(), increment: Number(value) }));
   state.blocks.forEach((block, index) => {
     const wrap = section(root, `Block ${index + 1}`);
-    addText(wrap, 'Start', block.start, (value) => updateBlock(state, apply, index, { start: value }));
-    addText(wrap, 'End', block.end, (value) => updateBlock(state, apply, index, { end: value }));
-    addText(wrap, 'Title', block.title, (value) => updateBlock(state, apply, index, { title: value }));
-    addSelect(wrap, 'Category', block.category, ['Focus', 'Meetings', 'Breaks', 'Personal'], (value) => updateBlock(state, apply, index, { category: value }));
+    addText(wrap, 'Start', block.start, (value) => updateBlock(getState, apply, index, { start: value }));
+    addText(wrap, 'End', block.end, (value) => updateBlock(getState, apply, index, { end: value }));
+    addText(wrap, 'Title', block.title, (value) => updateBlock(getState, apply, index, { title: value }));
+    addSelect(wrap, 'Category', block.category, ['Focus', 'Meetings', 'Breaks', 'Personal'], (value) => updateBlock(getState, apply, index, { category: value }));
   });
-  addButton(root, 'Add block', () => apply({
-    ...state,
-    blocks: [...state.blocks, { start: '8:00 AM', end: '9:00 AM', title: 'Focus', category: 'Focus' }],
-  }, true));
+  addButton(root, 'Add block', () => {
+    const current = getState();
+    apply({
+      ...current,
+      blocks: [...current.blocks, { start: '8:00 AM', end: '9:00 AM', title: 'Focus', category: 'Focus' }],
+    }, true);
+  });
 }
 
-function updateBlock(state, apply, index, patch) {
+function updateBlock(getState, apply, index, patch) {
+  const state = getState();
   apply({ ...state, blocks: state.blocks.map((block, i) => (i === index ? { ...block, ...patch } : block)) });
 }
 
-function bindSheet(tool, state, apply) {
+function bindSheet(tool, getState, apply) {
   if (tool !== 'seating-chart') return;
   let selectedGuest = null;
   document.querySelectorAll('.unseated-list li[data-guest]').forEach((item) => {
@@ -516,21 +551,22 @@ function bindSheet(tool, state, apply) {
       const guestId = event.dataTransfer?.getData('text/plain');
       const tableId = seat.getAttribute('data-table');
       const seatIndex = Number(seat.getAttribute('data-seat'));
-      if (guestId && tableId) apply(assignGuestToSeat(state, guestId, tableId, seatIndex));
+      if (guestId && tableId) apply(assignGuestToSeat(getState(), guestId, tableId, seatIndex));
     });
     seat.addEventListener('click', () => {
       if (!selectedGuest) return;
       const tableId = seat.getAttribute('data-table');
       const seatIndex = Number(seat.getAttribute('data-seat'));
-      if (tableId) apply(assignGuestToSeat(state, selectedGuest, tableId, seatIndex));
+      if (tableId) apply(assignGuestToSeat(getState(), selectedGuest, tableId, seatIndex));
       selectedGuest = null;
     });
   });
 }
 
-function addPaper(root, state, apply) {
-  addSelect(root, 'Paper', state.paper, ['letter', 'a4'], (value) => apply({ ...state, paper: value }, true));
-  addSelect(root, 'Orientation', state.orientation, ['portrait', 'landscape'], (value) => apply({ ...state, orientation: value }, true));
+function addPaper(root, getState, apply) {
+  const state = getState();
+  addSelect(root, 'Paper', state.paper, ['letter', 'a4'], (value) => apply({ ...getState(), paper: value }, true));
+  addSelect(root, 'Orientation', state.orientation, ['portrait', 'landscape'], (value) => apply({ ...getState(), orientation: value }, true));
 }
 
 function section(root, title) {
