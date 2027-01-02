@@ -567,6 +567,83 @@ test('copy result, project controls, trip validation, journal keys, and 375px pr
   }
 });
 
+test('trip itinerary Days input keeps focus while typing 12 and still validates invalid days', { timeout: 120000 }, async () => {
+  await ensureDist();
+  const server = await serveDist();
+  const browser = await puppeteer.launch({
+    executablePath: resolveChrome(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/trip-itinerary-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+
+    const daysFocused = async () => page.evaluate(() => {
+      const labels = [...document.querySelectorAll('.settings label')];
+      const field = labels.find((node) => (node.textContent || '').includes('Days (1-14)'));
+      const input = field?.querySelector('input');
+      return {
+        focused: document.activeElement === input,
+        value: input instanceof HTMLInputElement ? input.value : '',
+        dayBlocks: document.querySelectorAll('#trip-day-controls .field').length,
+        previewDays: document.querySelectorAll('.sheet .trip-day').length,
+        pdfDisabled: document.getElementById('pdf-btn')?.disabled || false,
+        printDisabled: document.getElementById('print-btn')?.disabled || false,
+        copyDisabled: document.getElementById('copy-result-btn')?.disabled || false,
+        errors: document.getElementById('tool-errors')?.textContent || '',
+      };
+    });
+
+    await page.evaluate(() => {
+      const labels = [...document.querySelectorAll('.settings label')];
+      const field = labels.find((node) => (node.textContent || '').includes('Days (1-14)'));
+      const input = field?.querySelector('input');
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await page.keyboard.type('1');
+    let state = await daysFocused();
+    assert.equal(state.focused, true, JSON.stringify(state));
+    assert.equal(state.value, '1');
+    await page.keyboard.type('2');
+    state = await daysFocused();
+    assert.equal(state.focused, true, JSON.stringify(state));
+    assert.equal(state.value, '12');
+    assert.equal(state.previewDays, 12);
+    assert.ok(state.dayBlocks >= 12);
+
+    for (const value of ['0', '15', '99', '']) {
+      await page.evaluate((next) => {
+        const labels = [...document.querySelectorAll('.settings label')];
+        const field = labels.find((node) => (node.textContent || '').includes('Days (1-14)'));
+        const input = field?.querySelector('input');
+        if (input instanceof HTMLInputElement) {
+          input.focus();
+          input.value = next;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }, value);
+      state = await daysFocused();
+      assert.equal(state.focused, true, JSON.stringify(state));
+      assert.equal(state.value, value);
+      assert.equal(state.pdfDisabled, true);
+      assert.equal(state.printDisabled, true);
+      assert.equal(state.copyDisabled, true);
+      assert.match(state.errors, /1 to 14/);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('successive field edits, seating typing, overlap preview, and 1280px tabs', { timeout: 180000 }, async () => {
   await ensureDist();
   const server = await serveDist();

@@ -180,7 +180,10 @@ function normalizeState(tool, state) {
     const parsedDays = Number(rawDays);
     const daysValid = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 14;
     const count = daysValid ? parsedDays : Math.max(1, (state.days || []).length || 3);
-    const perDay = Math.min(12, Math.max(1, Number(state.activitiesPerDay) || 4));
+    const parsedPerDay = Number(state.activitiesPerDay);
+    const perDay = Number.isInteger(parsedPerDay) && parsedPerDay >= 1 && parsedPerDay <= 12
+      ? parsedPerDay
+      : Math.max(1, (state.days?.[0]?.activities || []).length || 4);
     const days = Array.from({ length: count }, (_, index) => {
       const current = state.days?.[index] || { lodging: '', activities: [] };
       const activities = Array.from({ length: perDay }, (_, aIndex) => current.activities?.[aIndex] || {
@@ -192,7 +195,7 @@ function normalizeState(tool, state) {
         activities,
       };
     });
-    return { ...state, dayCount: rawDays, activitiesPerDay: perDay, days };
+    return { ...state, dayCount: rawDays, activitiesPerDay: state.activitiesPerDay, days };
   }
   return state;
 }
@@ -386,10 +389,29 @@ function tripSettings(root, getState, apply) {
   addText(root, 'Trip name', state.tripName, (value) => apply({ ...getState(), tripName: value }));
   addText(root, 'Destination', state.destination, (value) => apply({ ...getState(), destination: value }));
   addDate(root, 'Start date', state.startDate, (value) => apply({ ...getState(), startDate: value }, true));
-  addText(root, 'Days (1-14)', String(state.dayCount ?? ''), (value) => apply({ ...getState(), dayCount: value }, true));
-  addText(root, 'Activities per day (1-12)', String(state.activitiesPerDay), (value) => apply({ ...getState(), activitiesPerDay: Number(value) }, true));
-  state.days.forEach((day, dIndex) => {
-    const wrap = section(root, `Day ${dIndex + 1} lodging`);
+  addText(root, 'Days (1-14)', String(state.dayCount ?? ''), (value) => {
+    apply({ ...getState(), dayCount: value });
+    syncTripDayControls(getState, apply);
+  });
+  addText(root, 'Activities per day (1-12)', String(state.activitiesPerDay ?? ''), (value) => {
+    apply({ ...getState(), activitiesPerDay: value });
+    syncTripDayControls(getState, apply);
+  });
+  const dayRoot = document.createElement('div');
+  dayRoot.id = 'trip-day-controls';
+  root.appendChild(dayRoot);
+  renderTripDayControls(dayRoot, getState, apply);
+}
+
+function syncTripDayControls(getState, apply) {
+  const dayRoot = document.getElementById('trip-day-controls');
+  if (dayRoot instanceof HTMLElement) renderTripDayControls(dayRoot, getState, apply);
+}
+
+function renderTripDayControls(dayRoot, getState, apply) {
+  dayRoot.replaceChildren();
+  getState().days.forEach((day, dIndex) => {
+    const wrap = section(dayRoot, `Day ${dIndex + 1} lodging`);
     addText(wrap, 'Lodging name', day.lodging, (value) => {
       const days = structuredClone(getState().days);
       days[dIndex].lodging = value;
