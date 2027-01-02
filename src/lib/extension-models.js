@@ -198,12 +198,15 @@ export function tripItineraryModel(state, options = {}) {
   const days = [];
   const count = Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 14
     ? dayCount
-    : Math.max((state.days || []).length, 0);
+    : (Number.isInteger(Number(state.visibleDayCount)) ? Number(state.visibleDayCount) : 0);
+  const visiblePerDay = Number.isInteger(perDay) && perDay >= 1 && perDay <= 12
+    ? perDay
+    : (Number.isInteger(Number(state.visibleActivities)) ? Number(state.visibleActivities) : 0);
   for (let i = 0; i < count; i += 1) {
     const iso = addIsoDays(state.startDate, i);
     const source = (state.days || [])[i] || { activities: [], lodging: '' };
     const activities = [];
-    const limit = Number.isInteger(perDay) ? perDay : 0;
+    const limit = visiblePerDay;
     for (let a = 0; a < limit; a += 1) {
       const row = (source.activities || [])[a] || {};
       const time = String(row.time || '');

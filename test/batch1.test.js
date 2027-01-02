@@ -644,6 +644,92 @@ test('trip itinerary Days input keeps focus while typing 12 and still validates 
   }
 });
 
+test('trip itinerary preserves hidden day and activity data while resizing', { timeout: 120000 }, async () => {
+  await ensureDist();
+  const server = await serveDist();
+  const browser = await puppeteer.launch({
+    executablePath: resolveChrome(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.goto(`${server.url}/trip-itinerary-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+
+    const fieldState = async (label) => page.evaluate((fieldLabel) => {
+      const labels = [...document.querySelectorAll('.settings label')];
+      const field = labels.find((node) => (node.textContent || '').includes(fieldLabel));
+      const input = field?.querySelector('input');
+      return {
+        focused: document.activeElement === input,
+        value: input instanceof HTMLInputElement ? input.value : '',
+        preview: document.querySelector('.sheet')?.textContent || '',
+        previewDays: document.querySelectorAll('.sheet .trip-day').length,
+        dayControls: document.querySelectorAll('#trip-day-controls > .field').length,
+      };
+    }, label);
+
+    await page.evaluate(() => {
+      const labels = [...document.querySelectorAll('.settings label')];
+      const field = labels.find((node) => (node.textContent || '').includes('Days (1-14)'));
+      const input = field?.querySelector('input');
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await page.keyboard.type('1');
+    let state = await fieldState('Days (1-14)');
+    assert.equal(state.focused, true, JSON.stringify(state));
+    await page.keyboard.type('2');
+    state = await fieldState('Days (1-14)');
+    assert.equal(state.focused, true, JSON.stringify(state));
+    assert.equal(state.value, '12');
+    assert.equal(state.previewDays, 12);
+    assert.equal(state.dayControls, 12);
+    for (const kept of ['Harbor Inn', 'Train to Portland', 'Ferry to the islands', 'Museum visit', 'Lunch downtown']) {
+      assert.match(state.preview, new RegExp(kept));
+    }
+
+    await page.click('#reset-btn');
+    await page.evaluate(() => {
+      const labels = [...document.querySelectorAll('.settings label')];
+      const field = labels.find((node) => (node.textContent || '').includes('Activities per day (1-12)'));
+      const input = field?.querySelector('input');
+      if (input instanceof HTMLInputElement) {
+        input.focus();
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await page.keyboard.type('1');
+    state = await fieldState('Activities per day (1-12)');
+    assert.equal(state.focused, true, JSON.stringify(state));
+    await page.keyboard.type('0');
+    state = await fieldState('Activities per day (1-12)');
+    assert.equal(state.focused, true, JSON.stringify(state));
+    assert.equal(state.value, '10');
+    for (const kept of ['Train to Portland', 'Lunch on the waterfront', 'Walk the Old Port', 'Dinner reservation']) {
+      assert.match(state.preview, new RegExp(kept));
+    }
+    const dayOneActivities = await page.$$eval('#trip-day-controls > .field:first-child input', (inputs) => inputs.length);
+    assert.ok(dayOneActivities >= 21, `expected lodging plus 10 activity pairs, got ${dayOneActivities}`);
+
+    await setLabeledValue(page, 'Days (1-14)', '2');
+    const reduced = await page.$eval('.sheet', (el) => el.textContent || '');
+    assert.equal((await page.$$('.sheet .trip-day')).length, 2);
+    assert.equal(reduced.includes('Museum visit'), false);
+    assert.match(reduced, /Train to Portland/);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('successive field edits, seating typing, overlap preview, and 1280px tabs', { timeout: 180000 }, async () => {
   await ensureDist();
   const server = await serveDist();

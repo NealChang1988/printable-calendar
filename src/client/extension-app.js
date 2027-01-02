@@ -179,23 +179,41 @@ function normalizeState(tool, state) {
     const rawDays = state.dayCount;
     const parsedDays = Number(rawDays);
     const daysValid = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 14;
-    const count = daysValid ? parsedDays : Math.max(1, (state.days || []).length || 3);
     const parsedPerDay = Number(state.activitiesPerDay);
-    const perDay = Number.isInteger(parsedPerDay) && parsedPerDay >= 1 && parsedPerDay <= 12
+    const perDayValid = Number.isInteger(parsedPerDay) && parsedPerDay >= 1 && parsedPerDay <= 12;
+    const storedDays = Array.isArray(state.days) ? state.days : [];
+    const visibleDayCount = daysValid
+      ? parsedDays
+      : (Number.isInteger(Number(state.visibleDayCount)) ? Number(state.visibleDayCount) : Math.min(Math.max(storedDays.length, 1), 14));
+    const visibleActivities = perDayValid
       ? parsedPerDay
-      : Math.max(1, (state.days?.[0]?.activities || []).length || 4);
-    const days = Array.from({ length: count }, (_, index) => {
-      const current = state.days?.[index] || { lodging: '', activities: [] };
-      const activities = Array.from({ length: perDay }, (_, aIndex) => current.activities?.[aIndex] || {
+      : (Number.isInteger(Number(state.visibleActivities)) ? Number(state.visibleActivities) : Math.min(Math.max(storedDays[0]?.activities?.length || 4, 1), 12));
+    const storedCount = Math.min(14, Math.max(storedDays.length, daysValid ? parsedDays : 0, 1));
+    const storedPerDay = Math.min(12, Math.max(
+      perDayValid ? parsedPerDay : 0,
+      ...storedDays.map((day) => (day.activities || []).length),
+      1,
+    ));
+    const days = Array.from({ length: storedCount }, (_, index) => {
+      const current = storedDays[index] || { lodging: '', activities: [] };
+      const currentActivities = Array.isArray(current.activities) ? current.activities : [];
+      const activities = Array.from({ length: Math.max(storedPerDay, currentActivities.length) }, (_, aIndex) => currentActivities[aIndex] || {
         time: '9:00 AM', activity: '', location: '', notes: '',
-      });
+      }).slice(0, 12);
       return {
         date: addIsoDays(state.startDate, index),
         lodging: current.lodging || '',
         activities,
       };
     });
-    return { ...state, dayCount: rawDays, activitiesPerDay: state.activitiesPerDay, days };
+    return {
+      ...state,
+      dayCount: rawDays,
+      activitiesPerDay: state.activitiesPerDay,
+      visibleDayCount,
+      visibleActivities,
+      days,
+    };
   }
   return state;
 }
@@ -410,14 +428,17 @@ function syncTripDayControls(getState, apply) {
 
 function renderTripDayControls(dayRoot, getState, apply) {
   dayRoot.replaceChildren();
-  getState().days.forEach((day, dIndex) => {
+  const state = getState();
+  const dayLimit = Number.isInteger(Number(state.visibleDayCount)) ? Number(state.visibleDayCount) : state.days.length;
+  const activityLimit = Number.isInteger(Number(state.visibleActivities)) ? Number(state.visibleActivities) : (state.days[0]?.activities || []).length;
+  state.days.slice(0, dayLimit).forEach((day, dIndex) => {
     const wrap = section(dayRoot, `Day ${dIndex + 1} lodging`);
     addText(wrap, 'Lodging name', day.lodging, (value) => {
       const days = structuredClone(getState().days);
       days[dIndex].lodging = value;
       apply({ ...getState(), days });
     });
-    day.activities.forEach((activity, aIndex) => {
+    day.activities.slice(0, activityLimit).forEach((activity, aIndex) => {
       addText(wrap, `Activity ${aIndex + 1} time`, activity.time, (value) => {
         const days = structuredClone(getState().days);
         days[dIndex].activities[aIndex].time = value;
