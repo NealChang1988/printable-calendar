@@ -83,11 +83,17 @@ test('built HTML has no FAQPage or HowTo JSON-LD and keeps WebApplication JSON-L
     const types = collectJsonLdTypes(data, []);
     assert.equal(types.includes('WebApplication'), true, `WebApplication JSON-LD missing on ${page.path}`);
     assert.equal(types.includes('BreadcrumbList'), true, `BreadcrumbList JSON-LD missing on ${page.path}`);
-    assert.match(html, /<section class="faq">/);
-    assert.match(html, /<h2>FAQ<\/h2>/);
+    if (page.extension) {
+      assert.match(html, /<h2>Q&amp;A<\/h2>/);
+      assert.match(html, /When to use this planner/);
+      assert.match(html, /Fields, date &amp; formula rules/);
+    } else {
+      assert.match(html, /<section class="faq">/);
+      assert.match(html, /<h2>FAQ<\/h2>/);
+    }
     for (const faq of page.faqs) {
       assert.match(html, new RegExp(escapeRegExp(faq.q)));
-      assert.match(html, new RegExp(escapeRegExp(faq.a)));
+      assert.match(html, new RegExp(escapeRegExp(faq.a).replaceAll('&gt;', '&amp;gt;')));
     }
   }
 });

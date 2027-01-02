@@ -38,6 +38,7 @@ export function initAnalytics() {
     page_referrer: pageFields.page_referrer,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+    npa: 1,
   });
   const script = document.createElement('script');
   script.async = true;

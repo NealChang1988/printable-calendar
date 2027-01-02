@@ -97,7 +97,7 @@ function withHeaders(response, env, hashes) {
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
   headers.set('Content-Security-Policy', contentSecurityPolicy(hashes));
   if (String(env.NOINDEX).toLowerCase() === 'true') {
-    headers.set('X-Robots-Tag', 'noindex');
+    headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
   return new Response(response.body, {
     status: response.status,
@@ -112,9 +112,9 @@ function contentSecurityPolicy(hashes) {
   return [
     "default-src 'self'",
     `script-src 'self' ${hashSrc} https://www.googletagmanager.com`.trim(),
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://static.cloudflareinsights.com https://cloudflareinsights.com",
-    "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://static.cloudflareinsights.com https://cloudflareinsights.com",
+    "style-src 'self'",
+    "img-src 'self' data: blob: https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://static.cloudflareinsights.com https://cloudflareinsights.com",
+    "connect-src 'self' blob: https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://www.google.com https://static.cloudflareinsights.com https://cloudflareinsights.com",
     "font-src 'self'",
     "worker-src 'self'",
     "manifest-src 'self'",

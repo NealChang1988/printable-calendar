@@ -18,7 +18,8 @@ test('worker adds security headers and optional noindex', async () => {
   const response = await worker.fetch(new Request('https://example.test/'), env);
   assert.equal(response.headers.get('Referrer-Policy'), 'strict-origin');
   assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
-  assert.equal(response.headers.get('X-Robots-Tag'), 'noindex');
+  assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.doesNotMatch(response.headers.get('Content-Security-Policy') || '', /style-src[^;]*unsafe-inline/);
   const csp = response.headers.get('Content-Security-Policy') || '';
   assert.match(csp, /script-src 'self'/);
   assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline/);

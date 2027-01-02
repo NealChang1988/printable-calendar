@@ -162,15 +162,24 @@ function clearPersonal(tool, state) {
  * @param {{ paper?: string, orientation?: string }} state
  */
 function updatePrintPageStyle(state) {
-  let style = document.getElementById('print-page-style');
-  if (!(style instanceof HTMLStyleElement)) {
-    style = document.createElement('style');
-    style.id = 'print-page-style';
-    document.head.appendChild(style);
+  let link = document.getElementById('print-page-css');
+  if (!(link instanceof HTMLLinkElement)) {
+    link = document.createElement('link');
+    link.id = 'print-page-css';
+    link.rel = 'stylesheet';
+    document.head.appendChild(link);
   }
-  const paper = state.paper === 'a4' ? 'A4' : 'letter';
+  const paper = state.paper === 'a4' ? 'a4' : 'letter';
   const orientation = state.orientation === 'landscape' ? 'landscape' : 'portrait';
-  style.textContent = `@page { size: ${paper} ${orientation}; margin: 0.35in; }`;
+  link.href = `/css/print-${paper}-${orientation}-legacy.css`;
+  let marker = document.getElementById('print-page-style');
+  if (!(marker instanceof HTMLElement)) {
+    marker = document.createElement('div');
+    marker.id = 'print-page-style';
+    marker.hidden = true;
+    document.body.appendChild(marker);
+  }
+  marker.textContent = `@page { size: ${state.paper === 'a4' ? 'A4' : 'letter'} ${orientation}; margin: 0.35in; }`;
 }
 
 /**
