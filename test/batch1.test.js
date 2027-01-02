@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
@@ -302,6 +303,90 @@ test('generated PDFs across all 8 pages contain zero question-mark separator art
   }
 });
 
+test('goal planner step editing and meeting agenda action items leave no example leftovers', { timeout: 180000 }, async () => {
+  await ensureDist();
+  const server = await serveDist();
+  const browser = await puppeteer.launch({
+    executablePath: resolveChrome(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+
+    await page.goto(`${server.url}/goal-planner`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    assert.equal((await page.$$('[data-step-field="text"]')).length, 4);
+    assert.equal((await page.$$('[data-step-field="owner"]')).length, 4);
+    assert.equal((await page.$$('[data-step-field="due"]')).length, 4);
+    assert.equal((await page.$$('[data-step-field="done"]')).length, 4);
+
+    for (let i = 0; i < 6; i += 1) {
+      await clickButton(page, 'Add step');
+    }
+    assert.equal((await page.$$('[data-step-field="text"]')).length, 10);
+    await clickButton(page, 'Add step');
+    assert.equal((await page.$$('[data-step-field="text"]')).length, 10);
+
+    await page.click('#clear-btn');
+    const clearedGoal = await page.$eval('.sheet', (el) => el.textContent || '');
+    for (const leftover of ['Alex', 'Jordan', 'Buy four archival albums', 'Label albums and store them on the shelf', '02/14/2027', '02/28/2027', '03/07/2027', '03/31/2027']) {
+      assert.equal(clearedGoal.includes(leftover), false, `cleared goal preview still has ${leftover}`);
+    }
+
+    await setAttrValue(page, '[data-step-field="text"]', 'Pack the labeled boxes');
+    await setAttrValue(page, '[data-step-field="owner"]', 'Morgan');
+    await setAttrValue(page, '[data-step-field="due"]', '04/15/2027');
+    await setLabeledValue(page, 'Goal', 'Finish the garage shelves');
+    await setLabeledValue(page, 'Target date', '04/30/2027');
+    const customGoal = await page.$eval('.sheet', (el) => el.textContent || '');
+    assert.match(customGoal, /Pack the labeled boxes/);
+    assert.match(customGoal, /Morgan/);
+    assert.match(customGoal, /04\/15\/2027/);
+    for (const leftover of ['Alex', 'Jordan', 'Buy four archival albums', '02/14/2027']) {
+      assert.equal(customGoal.includes(leftover), false, `custom goal preview still has ${leftover}`);
+    }
+    const goalPdf = extractPdfText(await downloadPdf(page)).split('þÿ')[0];
+    assert.match(goalPdf, /Pack the labeled boxes/);
+    assert.match(goalPdf, /Morgan/);
+    assert.match(goalPdf, /04\/15\/2027/);
+    for (const leftover of ['Alex', 'Jordan', 'Buy four archival albums', '02/14/2027']) {
+      assert.equal(goalPdf.includes(leftover), false, `custom goal PDF still has ${leftover}`);
+    }
+
+    await page.goto(`${server.url}/meeting-agenda-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    assert.ok(await page.$('[data-action-field="action"]'));
+    await setAttrValue(page, '[data-action-field="action"]', 'Email the venue');
+    await setAttrValue(page, '[data-action-field="owner"]', 'Host');
+    await setAttrValue(page, '[data-action-field="due"]', '01/09/2027');
+    await clickButton(page, 'Add action item');
+    const actionFields = await page.$$('[data-action-field="action"]');
+    assert.equal(actionFields.length, 2);
+    await setAttrValue(page, '[data-action-field="action"]', 'Print the packet', 1);
+    await clickButton(page, 'Remove action', 1);
+    assert.equal((await page.$$('[data-action-field="action"]')).length, 1);
+    const editedAgenda = await page.$eval('.sheet', (el) => el.textContent || '');
+    assert.match(editedAgenda, /Email the venue/);
+    assert.equal(editedAgenda.includes('Send the revised budget notes'), false);
+    const editedPdf = extractPdfText(await downloadPdf(page)).split('þÿ')[0];
+    assert.match(editedPdf, /Email the venue/);
+    assert.equal(editedPdf.includes('Send the revised budget notes'), false);
+
+    await page.click('#clear-btn');
+    const clearedAgenda = await page.$eval('.sheet', (el) => el.textContent || '');
+    for (const leftover of ['Send the revised budget notes', 'Finance lead', '01/08/2027']) {
+      assert.equal(clearedAgenda.includes(leftover), false, `cleared agenda preview still has ${leftover}`);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('successive field edits, seating typing, overlap preview, and 1280px tabs', { timeout: 180000 }, async () => {
   await ensureDist();
   const server = await serveDist();
@@ -450,6 +535,42 @@ async function exists(path) {
   } catch {
     return false;
   }
+}
+
+async function clickButton(page, label, occurrence = 0) {
+  const clicked = await page.evaluate((text, index) => {
+    const buttons = [...document.querySelectorAll('button')].filter((button) => (button.textContent || '').trim() === text);
+    const button = buttons[index];
+    if (!button) return false;
+    button.click();
+    return true;
+  }, label, occurrence);
+  assert.equal(clicked, true, `Missing button ${label}`);
+}
+
+async function setAttrValue(page, selector, value, occurrence = 0) {
+  await page.evaluate((sel, nextValue, index) => {
+    const input = document.querySelectorAll(sel)[index];
+    if (!(input instanceof HTMLInputElement)) throw new Error(`Missing ${sel}`);
+    input.focus();
+    input.value = nextValue;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, selector, value, occurrence);
+}
+
+async function downloadPdf(page) {
+  const dir = await mkdtemp(join(tmpdir(), 'batch1-pdf-'));
+  const client = await page.createCDPSession();
+  await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
+  await page.click('#pdf-btn');
+  const started = Date.now();
+  while (Date.now() - started < 20000) {
+    const files = (await readdir(dir)).filter((name) => name.endsWith('.pdf') && !name.endsWith('.crdownload'));
+    if (files.length) return new Uint8Array(await readFile(join(dir, files[0])));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('PDF download timed out');
 }
 
 async function setLabeledValue(page, label, value, occurrence = 0) {

@@ -288,7 +288,7 @@ export function blankExtensionState(tool) {
   if (tool === 'goal-planner') {
     return {
       ...defaults,
-      goals: [{ title: '', success: '', targetDate: defaults.goals[0].targetDate, steps: [{ text: '', owner: '', due: '', done: false }] }],
+      goals: [{ title: '', success: '', targetDate: '', steps: [{ text: '', owner: '', due: '', done: false }] }],
       weeklyReview: '',
     };
   }

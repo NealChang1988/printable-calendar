@@ -303,6 +303,31 @@ function agendaSettings(root, getState, apply) {
     if (current.rows.length >= 20) return;
     apply({ ...current, rows: [...current.rows, { topic: 'Break', owner: '', minutes: 5, notes: '' }] }, true);
   });
+  const actionsHeading = document.createElement('h3');
+  actionsHeading.textContent = 'Action items';
+  root.appendChild(actionsHeading);
+  (state.actions || []).forEach((item, index) => {
+    const wrap = section(root, `Action item ${index + 1}`);
+    addField(wrap, 'Action', item.action, (value) => updateAction(getState, apply, index, { action: value }), { 'data-action-field': 'action' });
+    addField(wrap, 'Owner role', item.owner, (value) => updateAction(getState, apply, index, { owner: value }), { 'data-action-field': 'owner' });
+    addDateField(wrap, 'Due date', item.due, (value) => updateAction(getState, apply, index, { due: value }), { 'data-action-field': 'due' });
+    addButton(wrap, 'Remove action', () => {
+      const current = getState();
+      apply({ ...current, actions: current.actions.filter((_, i) => i !== index) }, true);
+    });
+  });
+  addButton(root, 'Add action item', () => {
+    const current = getState();
+    apply({ ...current, actions: [...(current.actions || []), { action: '', owner: '', due: '' }] }, true);
+  });
+}
+
+function updateAction(getState, apply, index, patch) {
+  const state = getState();
+  apply({
+    ...state,
+    actions: (state.actions || []).map((item, i) => (i === index ? { ...item, ...patch } : item)),
+  });
 }
 
 function updateRow(getState, apply, index, patch) {
@@ -465,8 +490,25 @@ function goalSettings(root, getState, apply) {
     addText(wrap, 'Success criteria', goal.success, (value) => updateGoal(getState, apply, gIndex, { success: value }));
     addDate(wrap, 'Target date', goal.targetDate, (value) => updateGoal(getState, apply, gIndex, { targetDate: value }));
     goal.steps.forEach((step, sIndex) => {
-      addText(wrap, `Step ${sIndex + 1}`, step.text, (value) => updateStep(getState, apply, gIndex, sIndex, { text: value }));
-      addToggle(wrap, `Step ${sIndex + 1} done`, step.done, (value) => updateStep(getState, apply, gIndex, sIndex, { done: value }));
+      addField(wrap, `Step ${sIndex + 1}`, step.text, (value) => updateStep(getState, apply, gIndex, sIndex, { text: value }), { 'data-step-field': 'text' });
+      addField(wrap, 'Owner', step.owner, (value) => updateStep(getState, apply, gIndex, sIndex, { owner: value }), { 'data-step-field': 'owner' });
+      addDateField(wrap, 'Due date', step.due, (value) => updateStep(getState, apply, gIndex, sIndex, { due: value }), { 'data-step-field': 'due' });
+      addCheckbox(wrap, `Step ${sIndex + 1} done`, step.done, (value) => updateStep(getState, apply, gIndex, sIndex, { done: value }), { 'data-step-field': 'done' });
+      addButton(wrap, 'Remove step', () => {
+        const goals = structuredClone(getState().goals);
+        if (goals[gIndex].steps.length <= 1) {
+          goals[gIndex].steps = [{ text: '', owner: '', due: '', done: false }];
+        } else {
+          goals[gIndex].steps = goals[gIndex].steps.filter((_, i) => i !== sIndex);
+        }
+        apply({ ...getState(), goals }, true);
+      });
+    });
+    addButton(wrap, 'Add step', () => {
+      const goals = structuredClone(getState().goals);
+      if (goals[gIndex].steps.length >= 10) return;
+      goals[gIndex].steps = [...goals[gIndex].steps, { text: '', owner: '', due: '', done: false }];
+      apply({ ...getState(), goals }, true);
     });
   });
   addButton(root, 'Add goal', () => {
@@ -580,6 +622,10 @@ function section(root, title) {
 }
 
 function addText(root, label, value, onChange) {
+  addField(root, label, value, onChange);
+}
+
+function addField(root, label, value, onChange, attrs = {}) {
   const field = document.createElement('label');
   field.className = 'field';
   const span = document.createElement('span');
@@ -587,8 +633,41 @@ function addText(root, label, value, onChange) {
   const input = document.createElement('input');
   input.type = 'text';
   input.value = value || '';
+  for (const [key, attr] of Object.entries(attrs)) input.setAttribute(key, attr);
   input.addEventListener('input', () => onChange(input.value));
   field.append(span, input);
+  root.appendChild(field);
+}
+
+function addDateField(root, label, iso, onChange, attrs = {}) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const span = document.createElement('span');
+  span.textContent = `${label} (MM/DD/YYYY)`;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.placeholder = 'MM/DD/YYYY';
+  input.value = formatUsDate(iso) || '';
+  for (const [key, attr] of Object.entries(attrs)) input.setAttribute(key, attr);
+  const sync = () => onChange(input.value.trim() ? (parseUsDate(input.value) || input.value) : '');
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
+  field.append(span, input);
+  root.appendChild(field);
+}
+
+function addCheckbox(root, label, value, onChange, attrs = {}) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = Boolean(value);
+  for (const [key, attr] of Object.entries(attrs)) input.setAttribute(key, attr);
+  input.addEventListener('change', () => onChange(input.checked));
+  const span = document.createElement('span');
+  span.textContent = label;
+  field.append(input, span);
   root.appendChild(field);
 }
 

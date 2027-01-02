@@ -101,17 +101,19 @@ export function meetingAgendaModel(state, options = {}) {
   });
   const end = formatClock12(cursor);
   const total = timed.reduce((sum, row) => sum + row.minutes, 0);
-  const actions = (Array.isArray(state.actions) ? state.actions : []).map((item, index) => {
-    if (item.due && !parseISODate(item.due)) {
-      errors.push({ field: `actions.${index}.due`, message: `Action item ${index + 1} due date must be MM/DD/YYYY.` });
-    }
-    return {
-      action: String(item.action || ''),
-      owner: String(item.owner || ''),
-      due: item.due || '',
-      dueLabel: item.due ? formatUsDate(item.due) : '',
-    };
-  });
+  const actions = (Array.isArray(state.actions) ? state.actions : [])
+    .filter((item) => String(item.action || '').trim() || String(item.owner || '').trim() || String(item.due || '').trim())
+    .map((item, index) => {
+      if (item.due && !parseISODate(item.due)) {
+        errors.push({ field: `actions.${index}.due`, message: `Action item ${index + 1} due date must be MM/DD/YYYY.` });
+      }
+      return {
+        action: String(item.action || ''),
+        owner: String(item.owner || ''),
+        due: item.due || '',
+        dueLabel: item.due ? formatUsDate(item.due) : '',
+      };
+    });
   const extra = {
     title: String(state.title || 'Meeting Agenda'),
     date: state.date,
