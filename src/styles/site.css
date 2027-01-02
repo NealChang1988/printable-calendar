@@ -298,8 +298,79 @@ textarea { min-height: 120px; resize: vertical; }
 .faq details { border-top: 1px solid var(--line); padding: 10px 0; }
 .faq summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 
-.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
-.tabs a { border: 1px solid var(--line); background: #fff; }
+.tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.tabs a { border: 1px solid var(--line); background: #fff; flex: 0 0 auto; }
+
+.tool-search { position: relative; margin-left: auto; }
+.tool-search input { min-height: 44px; width: min(220px, 42vw); }
+@media (max-width: 959px) {
+  .tool-search { display: none; }
+}
+#tool-search-results {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 220px;
+  z-index: 12;
+  display: grid;
+}
+#tool-search-results a { min-height: 44px; display: flex; align-items: center; padding: 8px 10px; color: var(--ink); text-decoration: none; }
+
+.planner-cards, .qa, .tool-errors {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin: 16px 0;
+}
+.card-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.tool-card {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--paper);
+}
+.qa-item { border-top: 1px solid var(--line); padding: 10px 0; }
+.qa-item h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.tool-errors { border-color: #9b2335; color: #9b2335; }
+.inline-warn { color: #9b2335; font-weight: 600; }
+.table-scroll { overflow-x: auto; max-width: 100%; }
+.plan-table { width: 100%; border-collapse: collapse; }
+.plan-table th, .plan-table td { border: 1px solid var(--line); padding: 6px; vertical-align: top; }
+.plan-table th { background: #eee8dc; }
+.row-error { background: #f8e6e6; }
+.sheet-meta, .legend-text { color: var(--muted); }
+.teacher-layout { display: grid; gap: 10px; }
+.teacher-todos { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.seat-grid { display: grid; gap: 10px; }
+.seat-list { list-style: none; padding: 0; display: grid; gap: 6px; }
+.seat { border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px; display: flex; gap: 8px; }
+.journal-page { margin-bottom: 16px; }
+.journal-grid { background-color: var(--paper); }
+.grid-dot5mm { background-image: radial-gradient(#c8c2b8 0.7px, transparent 0.8px); background-size: 5mm 5mm; }
+.grid-dot025 { background-image: radial-gradient(#c8c2b8 0.7px, transparent 0.8px); background-size: 0.25in 0.25in; }
+.grid-square { background-image: linear-gradient(#c8c2b8 1px, transparent 1px), linear-gradient(90deg, #c8c2b8 1px, transparent 1px); background-size: 0.25in 0.25in; }
+.cat-focus { background: #e7f0ea; }
+.cat-meetings { background: #e7eef8; }
+.cat-breaks { background: #f7f0df; }
+.cat-personal { background: #f3e8f4; }
+.cat-open { background: #f4f1ea; }
+.spec-table { margin-top: 8px; }
 
 .day-editor {
   margin-top: 10px;
@@ -321,6 +392,8 @@ textarea { min-height: 120px; resize: vertical; }
   .lede, .store-note { margin: 6px 0; }
   .settings { padding: 10px; }
   .field { margin-bottom: 8px; }
+  .actions { margin: 6px 0; }
+  .tabs { margin: 4px 0 6px; }
 }
 
 @media (max-width: 700px) {
@@ -336,6 +409,8 @@ textarea { min-height: 120px; resize: vertical; }
   .menu-btn, .mobile-panel { display: none !important; }
   .workspace { grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.4fr); align-items: start; }
   .how-grid, .example-grid { grid-template-columns: repeat(3, 1fr); }
+  .teacher-layout { grid-template-columns: minmax(0, 1fr) 160px; }
+  .seat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .example-grid { grid-template-columns: 1fr 1fr; }
   .hero h1 { font-size: 2rem; }
 }
@@ -347,7 +422,7 @@ textarea { min-height: 120px; resize: vertical; }
     width: auto;
     height: auto;
   }
-  .site-header, .site-footer, .settings, .actions, .how, .example, .faq, .guide, .share-block, .related, .tabs, .hero, .store-note, .day-editor, .menu-btn, .mobile-panel, .ad-slot, .no-print {
+  .site-header, .site-footer, .settings, .actions, .how, .example, .faq, .guide, .share-block, .related, .tabs, .hero, .store-note, .day-editor, .menu-btn, .mobile-panel, .ad-slot, .no-print, .planner-cards, .qa, .tool-search, .tool-errors, .inline-warn {
     display: none !important;
   }
   .site-header, main, .wrap, .workspace, .preview-pane, .preview-frame, .preview-scale {

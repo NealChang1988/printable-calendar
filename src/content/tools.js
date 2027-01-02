@@ -1,3 +1,5 @@
+import { EXTENSION_PAGES } from './extension-pages.js';
+
 export const TOOL_GROUPS = [
   {
     id: 'calendars',
@@ -14,9 +16,17 @@ export const TOOL_GROUPS = [
     label: 'Planners',
     tools: [
       { path: '/weekly-planner', name: 'Weekly Planner', tool: 'weekly-planner' },
+      { path: '/teacher-planner', name: 'Teacher Planner', tool: 'teacher-planner' },
       { path: '/daily-planner', name: 'Daily Planner', tool: 'daily-planner' },
       { path: '/class-schedule-maker', name: 'Class Schedule Maker', tool: 'class-schedule' },
       { path: '/work-schedule-maker', name: 'Work Schedule Maker', tool: 'work-schedule' },
+      { path: '/meeting-agenda-template', name: 'Meeting Agenda Template', tool: 'meeting-agenda' },
+      { path: '/trip-itinerary-template', name: 'Trip Itinerary Template', tool: 'trip-itinerary' },
+      { path: '/seating-chart-maker', name: 'Seating Chart Maker', tool: 'seating-chart' },
+      { path: '/project-planner-template', name: 'Project Planner Template', tool: 'project-planner' },
+      { path: '/goal-planner', name: 'Goal Planner', tool: 'goal-planner' },
+      { path: '/bullet-journal-template', name: 'Bullet Journal Template', tool: 'bullet-journal' },
+      { path: '/time-blocking-planner', name: 'Time Blocking Planner', tool: 'time-blocking' },
     ],
   },
   {
@@ -84,7 +94,7 @@ export const TOOL_PAGES = [
     title: 'Printable Weekly Calendar – One Week per Page',
     description: 'Print a weekly calendar with one week per page. Choose the start date and Sunday or Monday start.',
     lede: 'Print one week per page with large day boxes that are easy to write in.',
-    related: ['/weekly-planner', '/daily-planner', '/', '/work-schedule-maker'],
+    related: ['/weekly-planner', '/daily-planner', '/', '/work-schedule-maker', '/time-blocking-planner'],
     faqs: [
       { q: 'How many days are on one page?', a: 'Each page shows 7 days. You can print up to 4 weeks, one week per page.' },
       { q: 'Does the week include the weekend?', a: 'Yes. The page always shows 7 days, including Saturday and Sunday.' },
@@ -107,7 +117,7 @@ export const TOOL_PAGES = [
     title: 'Printable Weekly Planner with To-Do List',
     description: 'Print a weekly planner with day columns and optional To-Do, Goals, and Notes.',
     lede: 'Lay out 7 days plus optional To-Do, Goals, and Notes, then print the page for your desk.',
-    related: ['/weekly-calendar', '/daily-planner', '/to-do-list', '/class-schedule-maker'],
+    related: ['/weekly-calendar', '/daily-planner', '/to-do-list', '/class-schedule-maker', '/teacher-planner'],
     faqs: [
       { q: 'Can I choose which side columns to show?', a: 'Yes. Turn To-Do, Goals, and Notes on or off. You can show up to 3 side columns.' },
       { q: 'Can I change Sunday or Monday start?', a: 'Yes. The week start switch stays on this page and fills in the 7 dates for you.' },
@@ -151,7 +161,7 @@ export const TOOL_PAGES = [
     title: 'Printable Checklist Maker',
     description: 'Turn a list of items into a printable checklist with empty boxes. Choose 1 or 2 columns.',
     lede: 'Paste the things to do or pack, add empty check boxes, and print the list.',
-    related: ['/grocery-list', '/to-do-list', '/habit-tracker', '/weekly-planner'],
+    related: ['/grocery-list', '/to-do-list', '/habit-tracker', '/weekly-planner', '/seating-chart-maker'],
     faqs: [
       { q: 'Can I make two columns?', a: 'Yes. Choose 2 columns and the items split evenly, with empty boxes in front of each item.' },
       { q: 'How many items can I add?', a: 'You can add up to 100 items. Blank lines are removed automatically.' },
@@ -217,7 +227,7 @@ export const TOOL_PAGES = [
     title: 'Printable Quarterly Calendar – 3 Months on One Page',
     description: 'Print three months on one page. Choose the year, quarter, week start, and holidays.',
     lede: 'See three months side by side so you can plan a season of projects or events.',
-    related: ['/yearly-calendar', '/', '/weekly-calendar', '/weekly-planner'],
+    related: ['/yearly-calendar', '/', '/weekly-calendar', '/weekly-planner', '/goal-planner'],
     faqs: [
       { q: 'Which months are in each quarter?', a: 'Q1 is January–March, Q2 is April–June, Q3 is July–September, and Q4 is October–December.' },
       { q: 'Can I mark holidays on a quarterly page?', a: 'Yes. Turn holidays on to mark U.S. federal holidays on the three months.' },
@@ -239,7 +249,7 @@ export const TOOL_PAGES = [
     title: 'Printable To-Do List',
     description: 'Print a blank to-do list with check boxes, optional date, and an optional priority column.',
     lede: 'Print a clean to-do sheet with check boxes, and add a priority column if you need one.',
-    related: ['/checklist-maker', '/daily-planner', '/weekly-planner', '/grocery-list'],
+    related: ['/checklist-maker', '/daily-planner', '/weekly-planner', '/grocery-list', '/project-planner-template'],
     faqs: [
       { q: 'Can I add a date line?', a: 'Yes. Pick a date and it prints under the title. Leave the date blank if you do not need it.' },
       { q: 'Can I add a priority column?', a: 'Yes. Turn Priority on to add a narrow column beside each check box.' },
@@ -261,7 +271,7 @@ export const TOOL_PAGES = [
     title: 'Printable Daily Planner – Hourly Schedule',
     description: 'Print a daily planner with hourly or half-hour rows. Choose the date and time range.',
     lede: 'Print a day broken into time slots so you can fill in each hour or half hour.',
-    related: ['/weekly-planner', '/to-do-list', '/class-schedule-maker', '/work-schedule-maker'],
+    related: ['/weekly-planner', '/to-do-list', '/class-schedule-maker', '/work-schedule-maker', '/trip-itinerary-template', '/bullet-journal-template'],
     faqs: [
       { q: 'Can I use 30-minute rows?', a: 'Yes. Set Interval to 30 minutes. From 6:00 AM to 10:00 PM that makes 33 rows.' },
       { q: 'Can I add To-Do and Notes?', a: 'Yes. Turn those side boxes on if you want space beside the time slots.' },
@@ -272,7 +282,7 @@ export const TOOL_PAGES = [
       'Press Print or Download PDF.',
     ],
     choose: 'Hourly rows suit a simple day. Half-hour rows help when appointments are short. A day can show up to 48 rows.',
-    situations: 'Print the page in the morning and write each time block as you plan the day.',
+    situations: 'Print the page in the morning and write each time block as you plan the day. For a multi-day trip, open the Trip Itinerary Template. For dotted journal pages, open the Bullet Journal Template.',
     exampleBefore: 'A date and time range with no rows.',
     exampleAfter: 'Monday, January 4, 2027 from 6:00 AM to 10:00 PM.',
   },
@@ -283,7 +293,7 @@ export const TOOL_PAGES = [
     title: 'Work Schedule Maker – Printable Employee Weekly Schedule',
     description: 'Make a printable weekly employee schedule. Add names, pick the week, and fill in shifts.',
     lede: 'Put employee names in rows and the 7 days of the week in columns, then print the shift chart.',
-    related: ['/weekly-calendar', '/weekly-planner', '/daily-planner', '/class-schedule-maker'],
+    related: ['/weekly-calendar', '/weekly-planner', '/daily-planner', '/class-schedule-maker', '/meeting-agenda-template'],
     faqs: [
       { q: 'Can I mark a day off?', a: 'Yes. Click a cell and type Off, or any other shift label your team uses.' },
       { q: 'How many employees can I add?', a: 'You can add up to 40 employees, one name per line.' },
@@ -298,6 +308,16 @@ export const TOOL_PAGES = [
     exampleBefore: 'Amy, Ben, and Cara with no week grid.',
     exampleAfter: 'Week of January 4, 2027 with Mon 1/4 through Sun 1/10 and three employee rows.',
   },
+  ...EXTENSION_PAGES.map((page) => ({
+    ...page,
+    extension: true,
+    faqs: page.faqs,
+    how: ['Fill the controls.', 'Check the live preview.', 'Print or download a PDF.'],
+    choose: page.when[0],
+    situations: page.when[1],
+    exampleBefore: page.before,
+    exampleAfter: page.after,
+  })),
 ];
 
 export const STATIC_PAGES = [

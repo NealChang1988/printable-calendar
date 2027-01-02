@@ -1,0 +1,646 @@
+import { track } from './analytics.js';
+import { fitPreview } from './preview.js';
+import { extensionDefaults, blankExtensionState, defaultTeacherDays, EXTENSION_TOOLS } from './lib/extension-defaults.js';
+import { addIsoDays } from './lib/us-format.js';
+import {
+  assignGuestToSeat,
+  autoAssignUnseated,
+  buildExtensionModel,
+  deleteSeatingTable,
+  seatingChartCsv,
+} from './lib/extension-models.js';
+import { renderExtensionSheetHtml } from './lib/extension-html.js';
+import { buildExtensionPdf, extensionPdfFilename } from './lib/extension-pdf.js';
+import { formatUsDate, parseUsDate } from './lib/us-format.js';
+
+const PREFIX = 'printable-calendar:';
+
+export function initExtensionTool() {
+  const tool = document.body.dataset.tool;
+  if (!tool || !EXTENSION_TOOLS.includes(tool)) return;
+
+  const defaults = extensionDefaults(tool);
+  const sheetHost = document.querySelector('.preview-scale');
+  const frame = document.querySelector('.preview-frame');
+  const settingsRoot = document.querySelector('.settings');
+  if (!defaults || !(sheetHost instanceof HTMLElement) || !(frame instanceof HTMLElement) || !(settingsRoot instanceof HTMLElement)) return;
+
+  let storageFailed = false;
+  let state = normalizeState(tool, readState(tool, defaults));
+  let blankPrint = false;
+
+  const persist = () => {
+    try {
+      if (tool === 'seating-chart' && !state.saveOnDevice) {
+        const safe = { ...state, guests: [], tables: state.tables.map((table) => ({ ...table, assignments: table.assignments.map(() => null) })) };
+        localStorage.setItem(PREFIX + tool, JSON.stringify(safe));
+      } else {
+        localStorage.setItem(PREFIX + tool, JSON.stringify(state));
+      }
+      storageFailed = false;
+    } catch {
+      storageFailed = true;
+    }
+    track('save_local_planner');
+  };
+
+  const currentModel = (blank = false) => buildExtensionModel(tool, state, { blank });
+
+  const setExportEnabled = (enabled) => {
+    for (const id of ['pdf-btn', 'print-btn', 'print-blank-btn', 'csv-btn', 'copy-result-btn']) {
+      const button = document.getElementById(id);
+      if (button instanceof HTMLButtonElement) button.disabled = !enabled;
+    }
+  };
+
+  const refresh = () => {
+    const model = currentModel(blankPrint);
+    sheetHost.innerHTML = renderExtensionSheetHtml(model, state);
+    const sheet = sheetHost.querySelector('.sheet');
+    if (sheet instanceof HTMLElement) {
+      sheet.className = `sheet ${state.paper} ${state.orientation} extension-sheet`;
+      bindSheet(tool, state, (next) => {
+        state = next;
+        persist();
+        refresh();
+      });
+      fitPreview(frame, sheet);
+    }
+    renderErrors(model);
+    setExportEnabled(Boolean(model.ok) && !blankPrint ? true : Boolean(model.ok));
+    if (!model.ok) setExportEnabled(false);
+    persist();
+    updatePrintStylesheet(state);
+    const note = document.getElementById('save-note-status');
+    if (note) {
+      note.textContent = storageFailed
+        ? 'This browser could not save settings. Download a PDF so you do not lose this plan.'
+        : 'Your settings are saved on this device.';
+    }
+    track('adjust_preview');
+  };
+
+  const rebuildSettings = () => {
+    buildSettings(tool, settingsRoot, () => state, (next, structural) => {
+      state = normalizeState(tool, next);
+      if (structural) rebuildSettings();
+      refresh();
+    });
+  };
+
+  rebuildSettings();
+  refresh();
+
+  document.getElementById('print-btn')?.addEventListener('click', () => {
+    if (!currentModel().ok) return;
+    blankPrint = false;
+    refresh();
+    track('print_planner');
+    window.print();
+  });
+  document.getElementById('print-blank-btn')?.addEventListener('click', () => {
+    if (!currentModel().ok) return;
+    blankPrint = true;
+    refresh();
+    track('print_planner');
+    window.print();
+    blankPrint = false;
+    refresh();
+  });
+  document.getElementById('pdf-btn')?.addEventListener('click', async () => {
+    const model = currentModel();
+    if (!model.ok) return;
+    await downloadPdf(model, state);
+  });
+  document.getElementById('csv-btn')?.addEventListener('click', () => {
+    const model = currentModel();
+    if (!model.ok) return;
+    const csv = seatingChartCsv(model);
+    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'seating-chart.csv');
+    track('export_csv');
+  });
+  document.getElementById('copy-result-btn')?.addEventListener('click', async () => {
+    const model = currentModel();
+    if (!model.ok) return;
+    await navigator.clipboard.writeText(resultText(model));
+    track('copy_result');
+  });
+  document.getElementById('example-btn')?.addEventListener('click', () => {
+    state = extensionDefaults(tool);
+    rebuildSettings();
+    refresh();
+    track('load_example');
+  });
+  document.getElementById('clear-btn')?.addEventListener('click', () => {
+    state = blankExtensionState(tool);
+    rebuildSettings();
+    refresh();
+  });
+  document.getElementById('reset-btn')?.addEventListener('click', () => {
+    try { localStorage.removeItem(PREFIX + tool); } catch { /* ignore */ }
+    state = extensionDefaults(tool);
+    rebuildSettings();
+    refresh();
+    track('reset_defaults');
+  });
+}
+
+function normalizeState(tool, state) {
+  if (tool === 'teacher-planner') {
+    const periods = Number.isInteger(Number(state.periodsPerDay)) ? Number(state.periodsPerDay) : 5;
+    const daysNeeded = state.includeWeekend ? 7 : 5;
+    const template = defaultTeacherDays(state.includeWeekend, Math.min(10, Math.max(1, periods)));
+    const days = template.map((day, index) => {
+      const current = state.days?.[index];
+      return {
+        label: day.label,
+        periods: day.periods.map((period, pIndex) => ({
+          ...period,
+          ...(current?.periods?.[pIndex] || {}),
+          code: current?.periods?.[pIndex]?.code || period.code,
+        })),
+      };
+    }).slice(0, daysNeeded);
+    return { ...state, days };
+  }
+  if (tool === 'trip-itinerary') {
+    const count = Math.min(14, Math.max(1, Number(state.dayCount) || 3));
+    const perDay = Math.min(12, Math.max(1, Number(state.activitiesPerDay) || 4));
+    const days = Array.from({ length: count }, (_, index) => {
+      const current = state.days?.[index] || { lodging: '', activities: [] };
+      const activities = Array.from({ length: perDay }, (_, aIndex) => current.activities?.[aIndex] || {
+        time: '9:00 AM', activity: '', location: '', notes: '',
+      });
+      return {
+        date: addIsoDays(state.startDate, index),
+        lodging: current.lodging || '',
+        activities,
+      };
+    });
+    return { ...state, dayCount: count, activitiesPerDay: perDay, days };
+  }
+  return state;
+}
+
+function readState(tool, defaults) {
+  try {
+    const raw = localStorage.getItem(PREFIX + tool);
+    if (!raw) return structuredClone(defaults);
+    const saved = JSON.parse(raw);
+    if (tool === 'seating-chart' && !saved.saveOnDevice) {
+      return { ...structuredClone(defaults), ...saved, guests: defaults.guests, tables: defaults.tables, saveOnDevice: false };
+    }
+    return { ...structuredClone(defaults), ...saved };
+  } catch {
+    return structuredClone(defaults);
+  }
+}
+
+function renderErrors(model) {
+  const box = document.getElementById('tool-errors');
+  if (!(box instanceof HTMLElement)) return;
+  if (model.ok) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren();
+  for (const error of model.errors) {
+    const p = document.createElement('p');
+    p.textContent = error.message;
+    box.appendChild(p);
+  }
+}
+
+function updatePrintStylesheet(state) {
+  let link = document.getElementById('print-page-css');
+  if (!(link instanceof HTMLLinkElement)) {
+    link = document.createElement('link');
+    link.id = 'print-page-css';
+    link.rel = 'stylesheet';
+    document.head.appendChild(link);
+  }
+  const paper = state.paper === 'a4' ? 'a4' : 'letter';
+  const orientation = state.orientation === 'landscape' ? 'landscape' : 'portrait';
+  link.href = `/css/print-${paper}-${orientation}.css`;
+}
+
+function buildSettings(tool, root, getState, apply) {
+  root.replaceChildren();
+  const heading = document.createElement('h2');
+  heading.textContent = 'Controls';
+  root.appendChild(heading);
+  const privacy = document.createElement('p');
+  privacy.className = 'store-note';
+  privacy.textContent = tool === 'seating-chart'
+    ? 'Guest names stay on this page unless you check Save on this device. Share links never include guest names.'
+    : 'Your settings stay in this browser on this device. Nothing is uploaded.';
+  root.appendChild(privacy);
+  if (tool === 'trip-itinerary') {
+    const warn = document.createElement('p');
+    warn.className = 'inline-warn';
+    warn.textContent = 'Do not enter passport numbers, payment cards, or booking passwords. Times are local times only.';
+    root.appendChild(warn);
+  }
+  const errors = document.createElement('div');
+  errors.id = 'tool-errors';
+  errors.className = 'tool-errors';
+  errors.hidden = true;
+  root.appendChild(errors);
+
+  const state = getState();
+  if (tool === 'meeting-agenda') agendaSettings(root, state, apply);
+  if (tool === 'teacher-planner') teacherSettings(root, state, apply);
+  if (tool === 'trip-itinerary') tripSettings(root, state, apply);
+  if (tool === 'seating-chart') seatingSettings(root, state, apply);
+  if (tool === 'project-planner') projectSettings(root, state, apply);
+  if (tool === 'goal-planner') goalSettings(root, state, apply);
+  if (tool === 'bullet-journal') journalSettings(root, state, apply);
+  if (tool === 'time-blocking') blockingSettings(root, state, apply);
+
+  addPaper(root, state, apply);
+  const status = document.createElement('p');
+  status.id = 'save-note-status';
+  status.className = 'hint';
+  status.textContent = 'Your settings are saved on this device.';
+  root.appendChild(status);
+}
+
+function agendaSettings(root, state, apply) {
+  addText(root, 'Meeting title', state.title, (value) => apply({ ...state, title: value }));
+  addDate(root, 'Date', state.date, (value) => apply({ ...state, date: value }));
+  addText(root, 'Start time', state.startTime, (value) => apply({ ...state, startTime: value }));
+  addText(root, 'Location', state.location, (value) => apply({ ...state, location: value }));
+  state.rows.forEach((row, index) => {
+    const wrap = section(root, `Row ${index + 1}`);
+    addText(wrap, 'Topic', row.topic, (value) => updateRow(state, apply, index, { topic: value }));
+    addText(wrap, 'Owner role', row.owner, (value) => updateRow(state, apply, index, { owner: value }));
+    addText(wrap, 'Minutes', String(row.minutes), (value) => updateRow(state, apply, index, { minutes: value }));
+    addText(wrap, 'Decision or notes', row.notes, (value) => updateRow(state, apply, index, { notes: value }));
+    addButton(wrap, 'Up', () => moveRow(state, apply, index, -1));
+    addButton(wrap, 'Down', () => moveRow(state, apply, index, 1));
+  });
+  addButton(root, 'Add row', () => {
+    if (state.rows.length >= 20) return;
+    apply({ ...state, rows: [...state.rows, { topic: '', owner: '', minutes: 10, notes: '' }] }, true);
+  });
+  addButton(root, 'Insert Break', () => {
+    if (state.rows.length >= 20) return;
+    apply({ ...state, rows: [...state.rows, { topic: 'Break', owner: '', minutes: 5, notes: '' }] }, true);
+  });
+}
+
+function updateRow(state, apply, index, patch) {
+  const rows = state.rows.map((row, i) => (i === index ? { ...row, ...patch } : row));
+  apply({ ...state, rows });
+}
+
+function moveRow(state, apply, index, delta) {
+  const next = index + delta;
+  if (next < 0 || next >= state.rows.length) return;
+  const rows = [...state.rows];
+  const [item] = rows.splice(index, 1);
+  rows.splice(next, 0, item);
+  apply({ ...state, rows }, true);
+}
+
+function teacherSettings(root, state, apply) {
+  addDate(root, 'Week start (Monday)', state.weekStart, (value) => apply({ ...state, weekStart: value }, true));
+  addToggle(root, 'Include weekend', state.includeWeekend, (value) => {
+    apply({ ...state, includeWeekend: value, days: defaultTeacherDays(value, state.periodsPerDay) }, true);
+  });
+  addText(root, 'Periods per day (1-10)', String(state.periodsPerDay), (value) => {
+    const periods = Number(value);
+    apply({ ...state, periodsPerDay: periods, days: defaultTeacherDays(state.includeWeekend, Number.isInteger(periods) ? periods : state.periodsPerDay) }, true);
+  });
+  state.days.forEach((day, dIndex) => {
+    const wrap = section(root, day.label);
+    day.periods.forEach((period, pIndex) => {
+      addText(wrap, `${period.code} topic`, period.topic, (value) => {
+        const days = structuredClone(state.days);
+        days[dIndex].periods[pIndex].topic = value;
+        apply({ ...state, days });
+      });
+    });
+  });
+  addArea(root, 'Teacher to-do, one item per line', (state.todos || []).join('\n'), (value) => {
+    apply({ ...state, todos: value.split('\n') });
+  });
+  const warn = document.createElement('p');
+  warn.className = 'inline-warn';
+  warn.id = 'no-student-data';
+  warn.textContent = 'Do not enter student names, student IDs, grades, attendance, or contact details. This planner is for lesson topics and teacher prep only.';
+  root.appendChild(warn);
+}
+
+function tripSettings(root, state, apply) {
+  addText(root, 'Trip name', state.tripName, (value) => apply({ ...state, tripName: value }));
+  addText(root, 'Destination', state.destination, (value) => apply({ ...state, destination: value }));
+  addDate(root, 'Start date', state.startDate, (value) => apply({ ...state, startDate: value }, true));
+  addText(root, 'Days (1-14)', String(state.dayCount), (value) => apply({ ...state, dayCount: Number(value) }, true));
+  addText(root, 'Activities per day (1-12)', String(state.activitiesPerDay), (value) => apply({ ...state, activitiesPerDay: Number(value) }, true));
+  state.days.forEach((day, dIndex) => {
+    const wrap = section(root, `Day ${dIndex + 1} lodging`);
+    addText(wrap, 'Lodging name', day.lodging, (value) => {
+      const days = structuredClone(state.days);
+      days[dIndex].lodging = value;
+      apply({ ...state, days });
+    });
+    day.activities.forEach((activity, aIndex) => {
+      addText(wrap, `Activity ${aIndex + 1} time`, activity.time, (value) => {
+        const days = structuredClone(state.days);
+        days[dIndex].activities[aIndex].time = value;
+        apply({ ...state, days });
+      });
+      addText(wrap, `Activity ${aIndex + 1}`, activity.activity, (value) => {
+        const days = structuredClone(state.days);
+        days[dIndex].activities[aIndex].activity = value;
+        apply({ ...state, days });
+      });
+    });
+  });
+}
+
+function seatingSettings(root, state, apply) {
+  addSelect(root, 'Event type', state.eventType, ['Wedding', 'Banquet', 'Meeting'], (value) => apply({ ...state, eventType: value }));
+  addText(root, 'Event name', state.eventName, (value) => apply({ ...state, eventName: value }));
+  addArea(root, 'Guest names, one per line', state.guests.map((guest) => guest.name).join('\n'), (value) => {
+    const guests = value.split('\n').map((name) => name.trim()).filter(Boolean).map((name, index) => ({
+      id: state.guests[index]?.id || `g${Date.now()}-${index}`,
+      name,
+    }));
+    apply({ ...state, guests }, true);
+  });
+  addToggle(root, 'Save on this device', state.saveOnDevice, (value) => apply({ ...state, saveOnDevice: value }, true));
+  addButton(root, 'Auto-assign unseated guests', () => apply(autoAssignUnseated(state), true));
+  addButton(root, 'Add table', () => {
+    if (state.tables.length >= 40) return;
+    const seats = 8;
+    apply({
+      ...state,
+      tables: [...state.tables, { id: `t${Date.now()}`, name: `Table ${state.tables.length + 1}`, shape: 'round', seats, assignments: Array(seats).fill(null) }],
+    }, true);
+  });
+  state.tables.forEach((table, index) => {
+    const wrap = section(root, table.name);
+    addSelect(wrap, 'Shape', table.shape, ['round', 'rect'], (value) => {
+      const tables = structuredClone(state.tables);
+      tables[index].shape = value;
+      apply({ ...state, tables }, true);
+    });
+    addText(wrap, 'Seats (2-16)', String(table.seats), (value) => {
+      const seats = Number(value);
+      const tables = structuredClone(state.tables);
+      tables[index].seats = seats;
+      tables[index].assignments = Array.from({ length: Number.isInteger(seats) ? seats : table.seats }, (_, i) => table.assignments[i] || null);
+      apply({ ...state, tables }, true);
+    });
+    addButton(wrap, 'Delete table', () => apply(deleteSeatingTable(state, table.id), true));
+  });
+  const unseated = document.createElement('p');
+  const model = buildExtensionModel('seating-chart', state);
+  unseated.textContent = `Unseated: ${model.unseatedCount} (total ${model.totalGuests} minus seated ${model.seatedCount})`;
+  root.appendChild(unseated);
+}
+
+function projectSettings(root, state, apply) {
+  addText(root, 'Project name', state.projectName, (value) => apply({ ...state, projectName: value }));
+  addText(root, 'Goal', state.goal, (value) => apply({ ...state, goal: value }));
+  addDate(root, 'Start date', state.startDate, (value) => apply({ ...state, startDate: value }));
+  addDate(root, 'End date', state.endDate, (value) => apply({ ...state, endDate: value }));
+  addSelect(root, 'Sort by', state.sortBy, ['due', 'priority'], (value) => apply({ ...state, sortBy: value }));
+  state.tasks.forEach((task, index) => {
+    const wrap = section(root, `Task ${index + 1}`);
+    addText(wrap, 'Task', task.task, (value) => updateTask(state, apply, index, { task: value }));
+    addText(wrap, 'Owner role', task.owner, (value) => updateTask(state, apply, index, { owner: value }));
+    addDate(wrap, 'Start date', task.start, (value) => updateTask(state, apply, index, { start: value }));
+    addDate(wrap, 'Due date', task.due, (value) => updateTask(state, apply, index, { due: value }));
+    addSelect(wrap, 'Status', task.status, ['Not started', 'In progress', 'Done'], (value) => updateTask(state, apply, index, { status: value }));
+    addText(wrap, 'Notes', task.notes, (value) => updateTask(state, apply, index, { notes: value }));
+  });
+  addButton(root, 'Add task', () => {
+    if (state.tasks.length >= 40) return;
+    apply({
+      ...state,
+      tasks: [...state.tasks, { task: '', owner: '', start: state.startDate, due: state.endDate, priority: 'Medium', status: 'Not started', notes: '', phase: 'Preparation' }],
+    }, true);
+  });
+}
+
+function updateTask(state, apply, index, patch) {
+  apply({ ...state, tasks: state.tasks.map((task, i) => (i === index ? { ...task, ...patch } : task)) });
+}
+
+function goalSettings(root, state, apply) {
+  state.goals.forEach((goal, gIndex) => {
+    const wrap = section(root, `Goal ${gIndex + 1}`);
+    addText(wrap, 'Goal', goal.title, (value) => updateGoal(state, apply, gIndex, { title: value }));
+    addText(wrap, 'Success criteria', goal.success, (value) => updateGoal(state, apply, gIndex, { success: value }));
+    addDate(wrap, 'Target date', goal.targetDate, (value) => updateGoal(state, apply, gIndex, { targetDate: value }));
+    goal.steps.forEach((step, sIndex) => {
+      addText(wrap, `Step ${sIndex + 1}`, step.text, (value) => updateStep(state, apply, gIndex, sIndex, { text: value }));
+      addToggle(wrap, `Step ${sIndex + 1} done`, step.done, (value) => updateStep(state, apply, gIndex, sIndex, { done: value }));
+    });
+  });
+  addButton(root, 'Add goal', () => {
+    if (state.goals.length >= 3) return;
+    apply({
+      ...state,
+      goals: [...state.goals, { title: '', success: '', targetDate: '2027-03-31', steps: [{ text: '', owner: '', due: '', done: false }] }],
+    }, true);
+  });
+  addArea(root, 'Weekly review', state.weeklyReview, (value) => apply({ ...state, weeklyReview: value }));
+}
+
+function updateGoal(state, apply, index, patch) {
+  apply({ ...state, goals: state.goals.map((goal, i) => (i === index ? { ...goal, ...patch } : goal)) });
+}
+
+function updateStep(state, apply, gIndex, sIndex, patch) {
+  const goals = structuredClone(state.goals);
+  goals[gIndex].steps[sIndex] = { ...goals[gIndex].steps[sIndex], ...patch };
+  apply({ ...state, goals });
+}
+
+function journalSettings(root, state, apply) {
+  addSelect(root, 'Layout', state.layout, ['daily', 'monthly', 'weekly', 'index'], (value) => {
+    apply({ ...state, layout: value, orientation: value === 'weekly' ? 'landscape' : state.orientation }, true);
+  });
+  addText(root, 'Month (MM/YYYY)', state.month, (value) => apply({ ...state, month: value }));
+  addSelect(root, 'Week start', state.weekStart, ['sunday', 'monday'], (value) => apply({ ...state, weekStart: value }));
+  addSelect(root, 'Grid', state.grid, ['dot5mm', 'dot025', 'square', 'blank'], (value) => apply({ ...state, grid: value }));
+  addToggle(root, 'Show key', state.showKey, (value) => apply({ ...state, showKey: value }));
+  addText(root, 'Pages (1-20)', String(state.pageCount), (value) => apply({ ...state, pageCount: Number(value) }));
+  addArea(root, 'Optional prefilled tasks', state.tasksText, (value) => apply({ ...state, tasksText: value }));
+}
+
+function blockingSettings(root, state, apply) {
+  addDate(root, 'Date', state.date, (value) => apply({ ...state, date: value }));
+  addText(root, 'Day start', state.dayStart, (value) => apply({ ...state, dayStart: value }));
+  addText(root, 'Day end', state.dayEnd, (value) => apply({ ...state, dayEnd: value }));
+  addSelect(root, 'Slot increment', String(state.increment), ['15', '30', '60'], (value) => apply({ ...state, increment: Number(value) }));
+  state.blocks.forEach((block, index) => {
+    const wrap = section(root, `Block ${index + 1}`);
+    addText(wrap, 'Start', block.start, (value) => updateBlock(state, apply, index, { start: value }));
+    addText(wrap, 'End', block.end, (value) => updateBlock(state, apply, index, { end: value }));
+    addText(wrap, 'Title', block.title, (value) => updateBlock(state, apply, index, { title: value }));
+    addSelect(wrap, 'Category', block.category, ['Focus', 'Meetings', 'Breaks', 'Personal'], (value) => updateBlock(state, apply, index, { category: value }));
+  });
+  addButton(root, 'Add block', () => apply({
+    ...state,
+    blocks: [...state.blocks, { start: '8:00 AM', end: '9:00 AM', title: 'Focus', category: 'Focus' }],
+  }, true));
+}
+
+function updateBlock(state, apply, index, patch) {
+  apply({ ...state, blocks: state.blocks.map((block, i) => (i === index ? { ...block, ...patch } : block)) });
+}
+
+function bindSheet(tool, state, apply) {
+  if (tool !== 'seating-chart') return;
+  let selectedGuest = null;
+  document.querySelectorAll('.unseated-list li[data-guest]').forEach((item) => {
+    item.addEventListener('click', () => {
+      selectedGuest = item.getAttribute('data-guest');
+    });
+    item.setAttribute('draggable', 'true');
+    item.addEventListener('dragstart', (event) => {
+      event.dataTransfer?.setData('text/plain', item.getAttribute('data-guest') || '');
+    });
+  });
+  document.querySelectorAll('.seat').forEach((seat) => {
+    seat.addEventListener('dragover', (event) => event.preventDefault());
+    seat.addEventListener('drop', (event) => {
+      event.preventDefault();
+      const guestId = event.dataTransfer?.getData('text/plain');
+      const tableId = seat.getAttribute('data-table');
+      const seatIndex = Number(seat.getAttribute('data-seat'));
+      if (guestId && tableId) apply(assignGuestToSeat(state, guestId, tableId, seatIndex));
+    });
+    seat.addEventListener('click', () => {
+      if (!selectedGuest) return;
+      const tableId = seat.getAttribute('data-table');
+      const seatIndex = Number(seat.getAttribute('data-seat'));
+      if (tableId) apply(assignGuestToSeat(state, selectedGuest, tableId, seatIndex));
+      selectedGuest = null;
+    });
+  });
+}
+
+function addPaper(root, state, apply) {
+  addSelect(root, 'Paper', state.paper, ['letter', 'a4'], (value) => apply({ ...state, paper: value }, true));
+  addSelect(root, 'Orientation', state.orientation, ['portrait', 'landscape'], (value) => apply({ ...state, orientation: value }, true));
+}
+
+function section(root, title) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const span = document.createElement('span');
+  span.textContent = title;
+  wrap.appendChild(span);
+  root.appendChild(wrap);
+  return wrap;
+}
+
+function addText(root, label, value, onChange) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const span = document.createElement('span');
+  span.textContent = label;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = value || '';
+  input.addEventListener('input', () => onChange(input.value));
+  field.append(span, input);
+  root.appendChild(field);
+}
+
+function addArea(root, label, value, onChange) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const span = document.createElement('span');
+  span.textContent = label;
+  const input = document.createElement('textarea');
+  input.value = value || '';
+  input.addEventListener('input', () => onChange(input.value));
+  field.append(span, input);
+  root.appendChild(field);
+}
+
+function addDate(root, label, iso, onChange) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const span = document.createElement('span');
+  span.textContent = `${label} (MM/DD/YYYY)`;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.placeholder = 'MM/DD/YYYY';
+  input.value = formatUsDate(iso) || '';
+  input.addEventListener('change', () => onChange(parseUsDate(input.value) || input.value));
+  field.append(span, input);
+  root.appendChild(field);
+}
+
+function addSelect(root, label, value, options, onChange) {
+  const field = document.createElement('label');
+  field.className = 'field';
+  const span = document.createElement('span');
+  span.textContent = label;
+  const select = document.createElement('select');
+  options.forEach((option) => {
+    const node = document.createElement('option');
+    node.value = option;
+    node.textContent = option;
+    if (String(option) === String(value)) node.selected = true;
+    select.appendChild(node);
+  });
+  select.addEventListener('change', () => onChange(select.value));
+  field.append(span, select);
+  root.appendChild(field);
+}
+
+function addToggle(root, label, value, onChange) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'chip';
+  button.setAttribute('aria-pressed', value ? 'true' : 'false');
+  button.textContent = `${label}: ${value ? 'On' : 'Off'}`;
+  button.addEventListener('click', () => onChange(!value));
+  root.appendChild(button);
+}
+
+function addButton(root, label, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ghost';
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  root.appendChild(button);
+}
+
+async function downloadPdf(model, state) {
+  const PDFLib = await import('./vendor/pdf-lib.esm.min.js');
+  const bytes = await buildExtensionPdf(PDFLib, model, { paper: state.paper, orientation: state.orientation });
+  downloadBlob(new Blob([bytes], { type: 'application/pdf' }), extensionPdfFilename(model));
+  track('download_pdf', { paper_size: state.paper });
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function resultText(model) {
+  if (model.kind === 'meeting-agenda') return `${model.title} ends ${model.endLabel} after ${model.totalMinutes} min`;
+  if (model.kind === 'project-planner') return model.progressLabel;
+  if (model.kind === 'seating-chart') return `${model.unseatedCount} unseated`;
+  if (model.kind === 'time-blocking') return `Total ${model.totalLabel}, Focus ${model.focusLabel}`;
+  if (model.kind === 'goal-planner') return model.goals.map((goal) => goal.progressLabel).join('; ');
+  return model.title || 'Planner';
+}
