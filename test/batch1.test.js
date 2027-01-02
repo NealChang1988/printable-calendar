@@ -387,6 +387,186 @@ test('goal planner step editing and meeting agenda action items leave no example
   }
 });
 
+test('project planner groups tasks by phase after rename and priority sort', () => {
+  const state = extensionDefaults('project-planner');
+  state.phases = ['Planning', 'Execution', 'Review'];
+  state.tasks = state.tasks.map((task) => (task.phase === 'Preparation' ? { ...task, phase: 'Planning' } : task));
+  state.tasks[0].priority = 'Low';
+  state.sortBy = 'priority';
+  const model = buildExtensionModel('project-planner', state);
+  assert.equal(model.ok, true);
+  const phases = model.tasks.map((task) => task.phase);
+  assert.deepEqual([...new Set(phases)], ['Planning', 'Execution', 'Review']);
+  const planning = model.tasks.filter((task) => task.phase === 'Planning');
+  assert.equal(planning[0].priority, 'High');
+  const html = renderExtensionSheetHtml(model, state);
+  assert.equal((html.match(/phase-heading/g) || []).length, 3);
+  assert.match(html, /Planning/);
+});
+
+test('trip itinerary rejects invalid days and blank activities', () => {
+  for (const dayCount of ['0', '15', '', 'abc']) {
+    const model = buildExtensionModel('trip-itinerary', { ...extensionDefaults('trip-itinerary'), dayCount });
+    assert.equal(model.ok, false, `dayCount ${dayCount} should fail`);
+    assert.match(model.errors.map((error) => error.message).join(' '), /1 to 14/);
+  }
+  const blankActivity = extensionDefaults('trip-itinerary');
+  blankActivity.days[0].activities[0].activity = '';
+  const model = buildExtensionModel('trip-itinerary', blankActivity);
+  assert.equal(model.ok, false);
+  assert.match(model.errors.map((error) => error.message).join(' '), /activity name/);
+});
+
+test('bullet journal weekly headers follow week start and keep custom key symbols', () => {
+  const sunday = buildExtensionModel('bullet-journal', { ...extensionDefaults('bullet-journal'), layout: 'weekly', weekStart: 'sunday' });
+  const monday = buildExtensionModel('bullet-journal', { ...extensionDefaults('bullet-journal'), layout: 'weekly', weekStart: 'monday' });
+  assert.deepEqual(sunday.weekDays, ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+  assert.deepEqual(monday.weekDays, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
+  const custom = buildExtensionModel('bullet-journal', {
+    ...extensionDefaults('bullet-journal'),
+    symbols: [
+      { mark: '*', label: 'task' },
+      { mark: 'o', label: 'event' },
+      { mark: '-', label: 'note' },
+      { mark: '>', label: 'migrated' },
+      { mark: '!', label: 'priority' },
+      { mark: 'x', label: 'done' },
+    ],
+  });
+  assert.equal(custom.symbols.length, 6);
+  const html = renderExtensionSheetHtml(sunday, { paper: 'letter', orientation: 'landscape' });
+  assert.match(html, /Sunday/);
+  assert.doesNotMatch(html, /Day 1/);
+});
+
+test('copy result, project controls, trip validation, journal keys, and 375px preview', { timeout: 180000 }, async () => {
+  await ensureDist();
+  const server = await serveDist();
+  const browser = await puppeteer.launch({
+    executablePath: resolveChrome(),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu'],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.evaluateOnNewDocument(() => {
+      window.__copied = '';
+      navigator.clipboard.writeText = async (text) => {
+        window.__copied = String(text);
+      };
+    });
+
+    const copyPages = [
+      ['/meeting-agenda-template', ['Weekly team meeting', 'Updates', 'Budget discussion', '9:50 AM']],
+      ['/teacher-planner', ['Teacher Planner', 'Fractions review', 'Period 1', '01/04/2027']],
+      ['/trip-itinerary-template', ['Coastal weekend', 'Train to Portland', 'Harbor Inn', '04/10/2027']],
+      ['/project-planner-template', ['Community adult flea market', 'Reserve the community lot', 'Preparation', '40%']],
+      ['/goal-planner', ['Organize family photo albums', 'Gather loose prints', 'Alex', '25%']],
+      ['/bullet-journal-template', ['Bullet Journal Template', '01/2027', 'Renew library books']],
+      ['/time-blocking-planner', ['Time Blocking Planner', 'Focus', 'Meetings', '9 h']],
+    ];
+    for (const [path, needles] of copyPages) {
+      await page.goto(`${server.url}${path}`, { waitUntil: 'networkidle0' });
+      await page.evaluate(() => localStorage.clear());
+      await page.reload({ waitUntil: 'networkidle0' });
+      await page.click('#copy-result-btn');
+      const copied = await page.evaluate(() => window.__copied || '');
+      assert.ok(copied.split('\n').length >= 4, `${path} copy was too short: ${copied}`);
+      for (const needle of needles) assert.match(copied, new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    }
+
+    await page.goto(`${server.url}/seating-chart-maker`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    await page.click('#copy-result-btn');
+    assert.equal(await page.evaluate(() => window.__copied || ''), '0 unseated');
+
+    await page.goto(`${server.url}/project-planner-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    await setLabeledValue(page, 'Phase 1 name', 'Planning');
+    await page.select('.settings select', 'priority');
+    const projectPreview = await page.$eval('.sheet', (el) => el.textContent || '');
+    assert.match(projectPreview, /Planning/);
+    assert.equal((projectPreview.match(/Planning/g) || []).length >= 1, true);
+    const headings = await page.$$eval('.phase-heading', (nodes) => nodes.map((node) => node.textContent));
+    assert.deepEqual(headings, ['Planning', 'Execution', 'Review']);
+
+    await page.goto(`${server.url}/trip-itinerary-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    for (const value of ['0', '15', '']) {
+      await setLabeledValue(page, 'Days (1-14)', value);
+      assert.equal(await labeledValue(page, 'Days (1-14)'), value);
+      assert.equal(await page.$eval('#pdf-btn', (el) => el.disabled), true);
+      assert.equal(await page.$eval('#print-btn', (el) => el.disabled), true);
+      assert.equal(await page.$eval('#copy-result-btn', (el) => el.disabled), true);
+      assert.match(await page.$eval('#tool-errors', (el) => el.textContent || ''), /1 to 14/);
+    }
+    await setLabeledValue(page, 'Days (1-14)', '3');
+    await setLabeledValue(page, 'Activity 1', '', 1);
+    assert.equal(await page.$eval('#pdf-btn', (el) => el.disabled), true);
+    assert.match(await page.$eval('#tool-errors', (el) => el.textContent || ''), /activity name/);
+
+    await page.goto(`${server.url}/bullet-journal-template`, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'networkidle0' });
+    await clickButton(page, 'Add symbol');
+    await clickButton(page, 'Add symbol');
+    assert.equal((await page.$$('.settings input[type="text"]')).length >= 6, true);
+    await page.evaluate(() => {
+      const selects = [...document.querySelectorAll('.settings select')];
+      const layout = selects.find((select) => [...select.options].some((option) => option.value === 'weekly'));
+      if (layout) {
+        layout.value = 'weekly';
+        layout.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    assert.match(await page.$eval('.sheet', (el) => el.textContent || ''), /Sunday/);
+    await page.evaluate(() => {
+      const selects = [...document.querySelectorAll('.settings select')];
+      const week = selects.find((select) => [...select.options].some((option) => option.value === 'monday'));
+      if (week) {
+        week.value = 'monday';
+        week.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    const mondayPreview = await page.$eval('.sheet', (el) => el.textContent || '');
+    assert.match(mondayPreview, /Monday/);
+    assert.doesNotMatch(mondayPreview, /Day 1/);
+
+    await page.setViewport({ width: 375, height: 812 });
+    for (const path of ['/meeting-agenda-template', '/teacher-planner', '/trip-itinerary-template', '/seating-chart-maker', '/project-planner-template', '/goal-planner', '/bullet-journal-template', '/time-blocking-planner']) {
+      await page.goto(`${server.url}${path}`, { waitUntil: 'networkidle0' });
+      await page.evaluate(() => localStorage.clear());
+      await page.reload({ waitUntil: 'networkidle0' });
+      const mobile = await page.evaluate(() => {
+        const sheet = document.querySelector('.sheet');
+        const frame = document.querySelector('.preview-frame');
+        const scale = frame?.querySelector('.preview-scale');
+        const transform = scale ? getComputedStyle(scale).transform : '';
+        const font = sheet ? parseFloat(getComputedStyle(sheet).fontSize) : 0;
+        const seat = document.querySelector('.seat');
+        return {
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          font,
+          transform,
+          frameOverflow: frame ? getComputedStyle(frame).overflowX : '',
+          seatHeight: seat ? seat.getBoundingClientRect().height : 44,
+        };
+      });
+      assert.ok(mobile.overflow <= 1, `${path} page overflow ${mobile.overflow}`);
+      assert.ok(mobile.font >= 11, `${path} preview font ${mobile.font}`);
+      assert.equal(mobile.frameOverflow === 'auto' || mobile.frameOverflow === 'scroll', true, `${path} preview should scroll internally`);
+      if (path === '/seating-chart-maker') assert.ok(mobile.seatHeight >= 44, `seat target ${mobile.seatHeight}`);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('successive field edits, seating typing, overlap preview, and 1280px tabs', { timeout: 180000 }, async () => {
   await ensureDist();
   const server = await serveDist();

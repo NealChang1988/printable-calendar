@@ -130,6 +130,16 @@ a { color: var(--accent); }
   max-width: 100%;
   min-width: 0;
 }
+@media (max-width: 640px) {
+  body:has(.extension-sheet) .preview-frame {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+  body:has(.extension-sheet) .preview-scale {
+    transform: none !important;
+  }
+}
 .workspace > * { min-width: 0; }
 .preview-scale {
   transform-origin: top left;

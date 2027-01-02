@@ -176,7 +176,10 @@ function normalizeState(tool, state) {
     return { ...state, days };
   }
   if (tool === 'trip-itinerary') {
-    const count = Math.min(14, Math.max(1, Number(state.dayCount) || 3));
+    const rawDays = state.dayCount;
+    const parsedDays = Number(rawDays);
+    const daysValid = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 14;
+    const count = daysValid ? parsedDays : Math.max(1, (state.days || []).length || 3);
     const perDay = Math.min(12, Math.max(1, Number(state.activitiesPerDay) || 4));
     const days = Array.from({ length: count }, (_, index) => {
       const current = state.days?.[index] || { lodging: '', activities: [] };
@@ -189,7 +192,7 @@ function normalizeState(tool, state) {
         activities,
       };
     });
-    return { ...state, dayCount: count, activitiesPerDay: perDay, days };
+    return { ...state, dayCount: rawDays, activitiesPerDay: perDay, days };
   }
   return state;
 }
@@ -383,7 +386,7 @@ function tripSettings(root, getState, apply) {
   addText(root, 'Trip name', state.tripName, (value) => apply({ ...getState(), tripName: value }));
   addText(root, 'Destination', state.destination, (value) => apply({ ...getState(), destination: value }));
   addDate(root, 'Start date', state.startDate, (value) => apply({ ...getState(), startDate: value }, true));
-  addText(root, 'Days (1-14)', String(state.dayCount), (value) => apply({ ...getState(), dayCount: Number(value) }, true));
+  addText(root, 'Days (1-14)', String(state.dayCount ?? ''), (value) => apply({ ...getState(), dayCount: value }, true));
   addText(root, 'Activities per day (1-12)', String(state.activitiesPerDay), (value) => apply({ ...getState(), activitiesPerDay: Number(value) }, true));
   state.days.forEach((day, dIndex) => {
     const wrap = section(root, `Day ${dIndex + 1} lodging`);
@@ -458,12 +461,22 @@ function projectSettings(root, getState, apply) {
   addDate(root, 'Start date', state.startDate, (value) => apply({ ...getState(), startDate: value }));
   addDate(root, 'End date', state.endDate, (value) => apply({ ...getState(), endDate: value }));
   addSelect(root, 'Sort by', state.sortBy, ['due', 'priority'], (value) => apply({ ...getState(), sortBy: value }));
+  (state.phases || ['Preparation', 'Execution', 'Review']).forEach((phase, index) => {
+    addText(root, `Phase ${index + 1} name`, phase, (value) => {
+      const current = getState();
+      const previous = current.phases[index];
+      const phases = current.phases.map((name, i) => (i === index ? value : name));
+      const tasks = current.tasks.map((task) => (task.phase === previous ? { ...task, phase: value } : task));
+      apply({ ...current, phases, tasks });
+    });
+  });
   state.tasks.forEach((task, index) => {
     const wrap = section(root, `Task ${index + 1}`);
     addText(wrap, 'Task', task.task, (value) => updateTask(getState, apply, index, { task: value }));
     addText(wrap, 'Owner role', task.owner, (value) => updateTask(getState, apply, index, { owner: value }));
     addDate(wrap, 'Start date', task.start, (value) => updateTask(getState, apply, index, { start: value }));
     addDate(wrap, 'Due date', task.due, (value) => updateTask(getState, apply, index, { due: value }));
+    addSelect(wrap, 'Priority', task.priority, ['High', 'Medium', 'Low'], (value) => updateTask(getState, apply, index, { priority: value }));
     addSelect(wrap, 'Status', task.status, ['Not started', 'In progress', 'Done'], (value) => updateTask(getState, apply, index, { status: value }));
     addText(wrap, 'Notes', task.notes, (value) => updateTask(getState, apply, index, { notes: value }));
   });
@@ -472,7 +485,7 @@ function projectSettings(root, getState, apply) {
     if (current.tasks.length >= 40) return;
     apply({
       ...current,
-      tasks: [...current.tasks, { task: '', owner: '', start: current.startDate, due: current.endDate, priority: 'Medium', status: 'Not started', notes: '', phase: 'Preparation' }],
+      tasks: [...current.tasks, { task: '', owner: '', start: current.startDate, due: current.endDate, priority: 'Medium', status: 'Not started', notes: '', phase: current.phases?.[0] || 'Preparation' }],
     }, true);
   });
 }
@@ -543,6 +556,28 @@ function journalSettings(root, getState, apply) {
   addSelect(root, 'Week start', state.weekStart, ['sunday', 'monday'], (value) => apply({ ...getState(), weekStart: value }));
   addSelect(root, 'Grid', state.grid, ['dot5mm', 'dot025', 'square', 'blank'], (value) => apply({ ...getState(), grid: value }));
   addToggle(root, 'Show key', state.showKey, (value) => apply({ ...getState(), showKey: value }));
+  (state.symbols || []).forEach((symbol, index) => {
+    const wrap = section(root, `Key symbol ${index + 1}`);
+    addText(wrap, 'Symbol', symbol.mark, (value) => {
+      const symbols = structuredClone(getState().symbols);
+      symbols[index].mark = value;
+      apply({ ...getState(), symbols });
+    });
+    addText(wrap, 'Meaning', symbol.label, (value) => {
+      const symbols = structuredClone(getState().symbols);
+      symbols[index].label = value;
+      apply({ ...getState(), symbols });
+    });
+    addButton(wrap, 'Remove symbol', () => {
+      const current = getState();
+      apply({ ...current, symbols: current.symbols.filter((_, i) => i !== index) }, true);
+    });
+  });
+  addButton(root, 'Add symbol', () => {
+    const current = getState();
+    if ((current.symbols || []).length >= 6) return;
+    apply({ ...current, symbols: [...(current.symbols || []), { mark: '', label: '' }] }, true);
+  });
   addText(root, 'Pages (1-20)', String(state.pageCount), (value) => apply({ ...getState(), pageCount: Number(value) }));
   addArea(root, 'Optional prefilled tasks', state.tasksText, (value) => apply({ ...getState(), tasksText: value }));
 }
@@ -752,10 +787,46 @@ function downloadBlob(blob, name) {
 }
 
 function resultText(model) {
-  if (model.kind === 'meeting-agenda') return `${model.title} ends ${model.endLabel} after ${model.totalMinutes} min`;
-  if (model.kind === 'project-planner') return model.progressLabel;
   if (model.kind === 'seating-chart') return `${model.unseatedCount} unseated`;
-  if (model.kind === 'time-blocking') return `Total ${model.totalLabel}, Focus ${model.focusLabel}`;
-  if (model.kind === 'goal-planner') return model.goals.map((goal) => goal.progressLabel).join('; ');
+  if (model.kind === 'meeting-agenda') {
+    const rows = (model.rows || []).map((row) => `${row.startLabel} | ${row.topic} | ${row.owner} | ${row.minutes} min | ${row.notes}`).join('\n');
+    const actions = (model.actions || []).map((item) => `${item.action} | ${item.owner} | ${item.dueLabel}`).join('\n');
+    return `${model.title}\n${model.dateLabel} | Start ${model.startTime}${model.location ? ` | ${model.location}` : ''}\nEnds ${model.endLabel} | Total ${model.totalMinutes} min\n\nTime | Topic | Owner role | Minutes | Notes\n${rows}\n\nAction items\n${actions || 'None'}`;
+  }
+  if (model.kind === 'teacher-planner') {
+    const days = (model.days || []).map((day) => {
+      const periods = (day.periods || []).map((period) => `  ${period.code} ${period.time} | ${period.topic} | ${period.materials}`).join('\n');
+      return `${day.weekday} ${day.dateLabel}\n${periods}`;
+    }).join('\n\n');
+    return `Teacher Planner\nWeek of ${model.weekLabel}\n\n${days}\n\nTeacher to-do\n${(model.todos || []).map((item) => `- ${item}`).join('\n')}`;
+  }
+  if (model.kind === 'trip-itinerary') {
+    const days = (model.days || []).map((day) => {
+      const activities = (day.activities || []).map((item) => `  ${item.time} | ${item.activity} | ${item.location} | ${item.notes}`).join('\n');
+      return `${day.dateLabel} | ${day.longDate}\nLodging: ${day.lodging || '-'}\n${activities}`;
+    }).join('\n\n');
+    return `${model.title}\n${model.destination}\n\n${days}`;
+  }
+  if (model.kind === 'project-planner') {
+    const rows = (model.tasks || []).map((task) => `${task.phase} | ${task.task} | ${task.owner} | ${task.startLabel} | ${task.dueLabel} | ${task.priority} | ${task.status} | ${task.notes}`).join('\n');
+    return `${model.title}\n${model.rangeLabel}\n${model.goal}\n${model.progressLabel}\n\nPhase | Task | Owner | Start | Due | Priority | Status | Notes\n${rows}`;
+  }
+  if (model.kind === 'goal-planner') {
+    const goals = (model.goals || []).map((goal) => {
+      const steps = (goal.steps || []).map((step) => `  [${step.done ? 'x' : ' '}] ${step.text} | ${step.owner} | ${step.dueLabel}`).join('\n');
+      return `${goal.title}\nSuccess: ${goal.success}\nTarget ${goal.targetLabel} | ${goal.progressLabel}\n${steps}`;
+    }).join('\n\n');
+    return `Goal Planner\n\n${goals}\n\nWeekly review\n${model.weeklyReview || ''}`;
+  }
+  if (model.kind === 'bullet-journal') {
+    const key = model.showKey ? (model.symbols || []).map((item) => `${item.mark} ${item.label}`).join(' | ') : '';
+    const week = (model.weekDays || []).join(', ');
+    const dates = (model.rows || []).map((row) => `${row.dateLabel} ${row.weekday}`).join('\n');
+    return `Bullet Journal Template\n${model.monthLabel} | ${model.layout}\n${key}\nWeekdays: ${week}\nPages: ${model.pageCount}\n\n${dates}\n${(model.tasks || []).map((task) => `- ${task}`).join('\n')}`;
+  }
+  if (model.kind === 'time-blocking') {
+    const rows = (model.timeline || []).map((item) => `${item.rangeLabel} | ${item.title} | ${item.category} | ${item.durationLabel}`).join('\n');
+    return `Time Blocking Planner\n${model.dateLabel} | ${model.dayStart} to ${model.dayEnd}\nTotal ${model.totalLabel} | Focus ${model.focusLabel}\n\nTime | Block | Category | Length\n${rows}`;
+  }
   return model.title || 'Planner';
 }

@@ -196,7 +196,9 @@ export function tripItineraryModel(state, options = {}) {
     errors.push({ field: 'activitiesPerDay', message: 'Activities per day must be a whole number from 1 to 12.' });
   }
   const days = [];
-  const count = Number.isInteger(dayCount) ? Math.min(14, Math.max(1, dayCount)) : 0;
+  const count = Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 14
+    ? dayCount
+    : Math.max((state.days || []).length, 0);
   for (let i = 0; i < count; i += 1) {
     const iso = addIsoDays(state.startDate, i);
     const source = (state.days || [])[i] || { activities: [], lodging: '' };
@@ -207,6 +209,9 @@ export function tripItineraryModel(state, options = {}) {
       const time = String(row.time || '');
       if (time && parseClock(time) == null) {
         errors.push({ field: `days.${i}.activities.${a}.time`, message: `Day ${i + 1} activity ${a + 1} time must look like 9:00 AM.` });
+      }
+      if (!blank && !String(row.activity || '').trim()) {
+        errors.push({ field: `days.${i}.activities.${a}.activity`, message: `Day ${i + 1} activity ${a + 1} needs an activity name.` });
       }
       activities.push({
         time,
@@ -415,7 +420,10 @@ export function projectPlannerModel(state, options = {}) {
   });
   const sortBy = state.sortBy === 'priority' ? 'priority' : 'due';
   const priorityRank = { High: 0, Medium: 1, Low: 2 };
+  const phases = state.phases || ['Preparation', 'Execution', 'Review'];
   const sorted = [...rows].sort((left, right) => {
+    const phaseDelta = phases.indexOf(left.phase) - phases.indexOf(right.phase);
+    if (phaseDelta !== 0) return phaseDelta;
     if (sortBy === 'priority') return (priorityRank[left.priority] ?? 9) - (priorityRank[right.priority] ?? 9);
     return String(left.due).localeCompare(String(right.due));
   });
@@ -428,7 +436,7 @@ export function projectPlannerModel(state, options = {}) {
     startDate: state.startDate,
     endDate: state.endDate,
     rangeLabel: `${formatUsDate(state.startDate)} – ${formatUsDate(state.endDate)}`,
-    phases: state.phases || ['Preparation', 'Execution', 'Review'],
+    phases,
     tasks: sorted,
     done,
     total,
@@ -534,7 +542,11 @@ export function bulletJournalModel(state, options = {}) {
     label: String(item.label || ''),
   }));
   const rows = month ? journalMonthRows(state.month, state.weekStart) : [];
+  const weekDays = state.weekStart === 'monday'
+    ? ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+    : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const extra = {
+    weekDays,
     title: 'Bullet Journal Template',
     layout: state.layout,
     month: state.month,

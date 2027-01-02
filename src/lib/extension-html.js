@@ -148,9 +148,10 @@ function seatingHtml(model) {
 }
 
 function projectHtml(model) {
-  const rows = (model.tasks || []).map((task) => `
+  const phases = model.phases || [];
+  const groups = phases.map((phase) => {
+    const rows = (model.tasks || []).filter((task) => task.phase === phase).map((task) => `
     <tr class="${task.flagged ? 'row-error' : ''}">
-      <td>${escapeHtml(task.phase)}</td>
       <td>${escapeHtml(task.task)}</td>
       <td>${escapeHtml(task.owner)}</td>
       <td>${escapeHtml(task.startLabel)}</td>
@@ -159,17 +160,21 @@ function projectHtml(model) {
       <td>${escapeHtml(task.status)}</td>
       <td>${escapeHtml(task.notes)}</td>
     </tr>`).join('');
+    return `
+      <h3 class="phase-heading">${escapeHtml(phase)}</h3>
+      <div class="table-scroll">
+        <table class="plan-table">
+          <thead><tr><th>Task</th><th>Owner role</th><th>Start date</th><th>Due date</th><th>Priority</th><th>Status</th><th>Notes</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="7">No tasks in this phase.</td></tr>'}</tbody>
+        </table>
+      </div>`;
+  }).join('');
   return `
     <h2 class="sheet-title">${escapeHtml(model.title)}</h2>
     <p class="sheet-meta">${escapeHtml(model.rangeLabel || '')}</p>
     <p>${escapeHtml(model.goal || '')}</p>
     <p class="sheet-meta">${escapeHtml(model.progressLabel || '')}</p>
-    <div class="table-scroll">
-      <table class="plan-table">
-        <thead><tr><th>Phase</th><th>Task</th><th>Owner role</th><th>Start date</th><th>Due date</th><th>Priority</th><th>Status</th><th>Notes</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>`;
+    ${groups}`;
 }
 
 function goalHtml(model) {
@@ -211,7 +216,7 @@ function journalHtml(model) {
   if (model.layout === 'monthly') {
     body = `<ol class="journal-month">${(model.rows || []).map((row) => `<li><strong>${escapeHtml(row.dateLabel)}</strong> ${escapeHtml(row.weekday)}</li>`).join('')}</ol>`;
   } else if (model.layout === 'weekly') {
-    body = `<div class="journal-week">${['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'].map((label) => `<section><h3>${label}</h3></section>`).join('')}</div>`;
+    body = `<div class="journal-week">${(model.weekDays || []).map((label) => `<section><h3>${escapeHtml(label)}</h3></section>`).join('')}</div>`;
   } else if (model.layout === 'index') {
     body = `<ol class="journal-index">${Array.from({ length: 20 }, (_, i) => `<li>Page ${i + 1}</li>`).join('')}</ol>`;
   } else {

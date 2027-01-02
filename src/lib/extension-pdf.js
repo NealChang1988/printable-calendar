@@ -268,15 +268,18 @@ async function drawProject(ctx, model) {
     }
     ctx.y -= 6;
   }
-  drawTable(
-    ctx,
-    ['Phase', 'Task', 'Owner', 'Start', 'Due', 'Priority', 'Status', 'Notes'],
-    (model.tasks || []).map((task) => ({
-      error: task.flagged,
-      cells: [task.phase, task.task, task.owner, task.startLabel, task.dueLabel, task.priority, task.status, task.notes],
-    })),
-    [1.1, 1.8, 1.1, 0.9, 0.9, 0.8, 1, 1.4],
-  );
+  for (const phase of model.phases || []) {
+    drawTitle(ctx, phase, '');
+    drawTable(
+      ctx,
+      ['Task', 'Owner', 'Start', 'Due', 'Priority', 'Status', 'Notes'],
+      (model.tasks || []).filter((task) => task.phase === phase).map((task) => ({
+        error: task.flagged,
+        cells: [task.task, task.owner, task.startLabel, task.dueLabel, task.priority, task.status, task.notes],
+      })),
+      [1.8, 1.1, 0.9, 0.9, 0.8, 1, 1.4],
+    );
+  }
 }
 
 async function drawGoal(ctx, model) {
@@ -329,7 +332,7 @@ async function drawJournal(ctx, model) {
       drawTable(
         ctx,
         ['Day', 'Notes'],
-        ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'].map((day) => ({ cells: [day, ''] })),
+        (model.weekDays || []).map((day) => ({ cells: [day, ''] })),
         [1, 3],
       );
     } else {

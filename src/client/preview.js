@@ -10,7 +10,8 @@ export function fitPreview(frame, sheet) {
   const width = sheet.offsetWidth;
   const height = sheet.offsetHeight;
   if (!width || !height) return;
-  const scale = Math.min(1, available / width);
+  const mobileReadable = window.innerWidth <= 640 && Boolean(document.querySelector('.extension-sheet'));
+  const scale = mobileReadable ? 1 : Math.min(1, available / width);
   scaleWrap.style.transform = `scale(${scale})`;
   scaleWrap.style.width = `${width}px`;
   scaleWrap.style.height = `${height}px`;
